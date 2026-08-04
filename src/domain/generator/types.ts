@@ -94,10 +94,19 @@ export type UnfilledSlot = {
   readonly reason: 'no_candidates' | 'kcal_budget';
 };
 
+/**
+ * The only rating fields scoring reads. A full `Rating` satisfies it structurally.
+ *
+ * Narrower than `Rating` on purpose: the generator averages both people's scores
+ * and has no interest in who gave them, so it should not demand a `userId` it will
+ * never look at.
+ */
+export type DishRating = Pick<Rating, 'dishId' | 'score'>;
+
 export type GenerateInput = {
   readonly params: GenerateParams;
   readonly dishes: readonly DishWithIngredients[];
-  readonly ratings: readonly Rating[];
+  readonly ratings: readonly DishRating[];
   /** Last date each dish was used, from previous weeks; drives repeat spacing. */
   readonly lastUsedByDishId: ReadonlyMap<number, IsoDate>;
   /** Slots pinned by hand. Regeneration leaves them exactly as they are. */

@@ -120,17 +120,30 @@ export function DishForm() {
     return computeDishKcal(synthetic);
   }, [rows, servings, kcalOverride, name, mealTypes]);
 
+  /**
+   * Functional updates are required, not stylistic.
+   *
+   * Picking a suggestion fires `onPick` and `onRawNameChange` back to back in one
+   * event handler. With `setRows(rows.map(...))` both calls read the same stale
+   * snapshot, so the second overwrites the first and the chosen ingredient is
+   * silently discarded — the calorie preview then reads "невідомо" and submission
+   * falls back to the raw text.
+   */
   function updateRow(key: number, patch: Partial<IngredientRow>): void {
-    setRows(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+    setRows((current) =>
+      current.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
   }
 
   function addRow(): void {
-    setRows([...rows, emptyRow(nextKey)]);
-    setNextKey(nextKey + 1);
+    setRows((current) => [...current, emptyRow(nextKey)]);
+    setNextKey((current) => current + 1);
   }
 
   function removeRow(key: number): void {
-    setRows(rows.length === 1 ? rows : rows.filter((row) => row.key !== key));
+    setRows((current) =>
+      current.length === 1 ? current : current.filter((row) => row.key !== key),
+    );
   }
 
   function toggleMealType(mealType: MealType): void {

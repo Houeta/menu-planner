@@ -1,87 +1,177 @@
 import Link from 'next/link';
 
+import { KcalFigure } from '@/components/kcal-figure';
+import { Button } from '@/components/ui/button';
+import { WeekGrid } from '@/components/week-grid';
+import { startOfWeek } from '@/domain/dates';
+import { computeDishKcal } from '@/domain/kcal';
+import { MEAL_TYPES, type MenuSlotWithDish } from '@/domain/types';
 import { today } from '@/lib/clock';
-import { startOfWeek, weekDates } from '@/domain/dates';
-import { MEAL_TYPES } from '@/domain/types';
+import { MEAL_TYPE_LABELS, formatCookTime } from '@/lib/labels';
+import { getCurrentMenu } from '@/services/menus';
+import { listDishes } from '@/services/dishes';
 
 /**
- * M0 placeholder for the week grid.
+ * Home: this week's plan.
  *
- * SPEC §7 makes the grid itself the hero of this page, and SPEC §13 forbids
- * polishing the UI before the flow works on real data. So this renders the real
- * week skeleton — correct dates, correct meal rows, mobile-first — and says
- * plainly that dishes arrive with the generator in M2, rather than faking
- * content.
+ * SPEC §7 is explicit that the grid itself is the hero — no marketing block — and
+ * that the page's job is answering "what are we cooking today" at a glance. So
+ * today's three meals come first, then the full week.
  */
 
-const WEEKDAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'] as const;
+type SearchParams = Promise<{ readonly error?: string }>;
 
-const MEAL_LABELS: Readonly<Record<(typeof MEAL_TYPES)[number], string>> = {
-  breakfast: 'Сніданок',
-  lunch: 'Обід',
-  dinner: 'Вечеря',
-};
+function TodayCard({
+  slots,
+  sourceDateById,
+}: {
+  readonly slots: readonly MenuSlotWithDish[];
+  readonly sourceDateById: ReadonlyMap<number, string>;
+}) {
+  return (
+    <section
+      aria-label="Що готуємо сьогодні"
+      className="flex flex-col gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4"
+    >
+      <h2 className="font-display text-lg font-medium">Сьогодні</h2>
 
-function formatDayLabel(date: string, index: number): string {
-  const day = Number(date.slice(8, 10));
-  return `${WEEKDAY_LABELS[index] ?? ''} ${day}`;
+      <ul className="flex flex-col divide-y divide-primary/15">
+        {MEAL_TYPES.map((mealType) => {
+          const slot = slots.find((candidate) => candidate.mealType === mealType);
+          const isLeftover = slot?.coveredBySlotId != null;
+          const sourceDate =
+            slot?.coveredBySlotId == null
+              ? null
+              : sourceDateById.get(slot.coveredBySlotId) ?? null;
+
+          return (
+            <li key={mealType} className="flex items-baseline justify-between gap-3 py-2">
+              <span className="min-w-20 text-sm text-muted-foreground">
+                {MEAL_TYPE_LABELS[mealType]}
+              </span>
+
+              {slot?.dish == null ? (
+                <span className="flex-1 text-sm text-muted-foreground/70">не заплановано</span>
+              ) : (
+                <span className="flex flex-1 flex-col">
+                  <Link href={`/dishes/${slot.dish.id}`} className="font-medium hover:underline">
+                    {slot.dish.name}
+                  </Link>
+                  <span className="text-xs text-muted-foreground">
+                    {isLeftover ? (
+                      <span className="font-medium text-leftover-foreground">
+                        залишки
+                        {sourceDate === null
+                          ? ''
+                          : ` від ${Number(sourceDate.slice(8, 10))}-го`}{' '}
+                        · тільки розігріти
+                      </span>
+                    ) : (
+                      formatCookTime(slot.dish.cookTimeMin)
+                    )}
+                  </span>
+                </span>
+              )}
+
+              {slot?.dish != null && (
+                <KcalFigure
+                  kcal={computeDishKcal(slot.dish)}
+                  className="shrink-0 text-sm text-muted-foreground"
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }
 
-export default function HomePage() {
-  const currentWeekStart = startOfWeek(today());
-  const dates = weekDates(currentWeekStart);
+export default async function HomePage({
+  searchParams,
+}: {
+  readonly searchParams: SearchParams;
+}) {
+  const params = await searchParams;
+  const currentDate = today();
+  const weekStart = startOfWeek(currentDate);
+
+  const menu = await getCurrentMenu(currentDate);
+  const dishes = await listDishes();
+
+  const todaySlots = menu?.slots.filter((slot) => slot.date === currentDate) ?? [];
+  const sourceDateById = new Map(menu?.slots.map((slot) => [slot.id, slot.date]) ?? []);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 pb-24 sm:pb-8">
-      <header className="flex flex-col gap-1">
-        <p className="text-sm font-medium text-muted-foreground">Тиждень</p>
-        <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-          Меню на тиждень
-        </h1>
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 pb-24 sm:pb-6">
+      <header className="flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex flex-col">
+          <p className="text-sm text-muted-foreground">
+            Тиждень з {Number(weekStart.slice(8, 10))}-го
+          </p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Меню на тиждень</h1>
+        </div>
+
+        {menu === null ? (
+          <Button asChild size="sm" disabled={dishes.length === 0}>
+            <Link href="/menu/new">Скласти меню</Link>
+          </Button>
+        ) : (
+          <div className="flex gap-2">
+            <Button asChild size="sm">
+              <Link href={`/menu/${menu.id}/shopping`}>Список покупок</Link>
+            </Button>
+            <Button asChild size="sm" variant="ghost">
+              <Link href="/menu/new">Перескласти</Link>
+            </Button>
+          </div>
+        )}
       </header>
 
-      <section
-        aria-label="Сітка тижня"
-        className="flex flex-col gap-3"
-      >
-        {dates.map((date, index) => (
-          <article
-            key={date}
-            className="rounded-lg border border-border bg-card p-4"
-          >
-            <h2 className="font-display text-sm font-medium text-muted-foreground">
-              {formatDayLabel(date, index)}
-            </h2>
-            <ul className="mt-3 flex flex-col gap-2">
-              {MEAL_TYPES.map((mealType) => (
-                <li
-                  key={mealType}
-                  className="flex items-baseline justify-between gap-3 border-b border-dashed border-border pb-2 last:border-0 last:pb-0"
-                >
-                  <span className="text-sm text-muted-foreground">
-                    {MEAL_LABELS[mealType]}
-                  </span>
-                  <span className="text-sm text-muted-foreground/60">—</span>
-                </li>
-              ))}
-            </ul>
-          </article>
-        ))}
-      </section>
-
-      <aside className="rounded-lg border border-dashed border-border bg-muted/40 p-4">
-        <h2 className="font-display text-base font-medium">Ще нічого не заплановано</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Каталог страв уже працює — можна додавати страви й інгредієнти.
-          Генератор меню та список покупок з&apos;являться на наступному кроці.
+      {params.error !== undefined && (
+        <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+          {params.error}
         </p>
-        <Link
-          href="/dishes"
-          className="mt-3 inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          Каталог страв
-        </Link>
-      </aside>
+      )}
+
+      {menu === null ? (
+        <section className="rounded-lg border border-dashed border-border bg-muted/40 p-6 text-center">
+          <h2 className="font-display text-lg font-medium">Цей тиждень ще не заплановано</h2>
+          {dishes.length === 0 ? (
+            <>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Спочатку потрібні страви — без каталогу генератору нічого вибирати.
+              </p>
+              <Button asChild className="mt-4">
+                <Link href="/dishes/new">Додати першу страву</Link>
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {dishes.length} страв у каталозі. Складання займе кілька секунд.
+              </p>
+              <Button asChild className="mt-4">
+                <Link href="/menu/new">Скласти меню на тиждень</Link>
+              </Button>
+            </>
+          )}
+        </section>
+      ) : (
+        <>
+          {todaySlots.length > 0 && (
+            <TodayCard slots={todaySlots} sourceDateById={sourceDateById} />
+          )}
+
+          <WeekGrid
+            menuId={menu.id}
+            weekStart={menu.weekStart}
+            slots={menu.slots}
+            today={currentDate}
+            kcalByDate={menu.kcalByDate}
+          />
+        </>
+      )}
     </main>
   );
 }

@@ -79,6 +79,28 @@ Mandatory per SPEC §12:
   slots covered by leftovers add nothing.
 - **Pack rounding:** `ceil`, with leftover reported.
 
+## Acceptance — measured
+
+- [x] Property test: 200 seeds plus 10 further catalogues, no hard constraint ever
+      violated
+- [x] Determinism: identical seed → identical menu
+- [x] **Overlap beats baseline.** On the real seed catalogue, 60 seeds,
+      `W_OVERLAP` 0 vs 0.8:
+
+      | | baseline | tuned | change |
+      | --- | --- | --- | --- |
+      | distinct ingredients per week | 37.6 | 32.4 | **−13.8%** |
+      | ingredient reuse ratio | 0.492 | 0.551 | **+12%** |
+      | leftover slots per week | 4.08 | 4.83 | +18% |
+
+- [x] Generation on the seed catalogue is sensible: 21 slots filled, every day
+      inside the calorie band, and leftovers doing real work — one pot of
+      сочевичний суп cooked Monday for 6 servings covers Tuesday and Wednesday
+      lunch
+- [x] Conservation law and pack rounding covered
+- [x] Playwright smoke run green: add a dish → generate → shopping list
+- [x] Domain coverage 96.6% lines, 85.0% branches
+
 ## Risks
 
 - **Thin catalogue for a meal type.** With `minDaysBetweenRepeats` at 10 and a

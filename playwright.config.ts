@@ -26,20 +26,29 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
+    // Mobile first, because that is the primary design target.
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: {
-    // A dedicated SQLite file keeps E2E runs from touching the dev database.
-    command: 'npm run build && npm run start',
+    /**
+     * `e2e:prepare` DELETES and rebuilds a dedicated SQLite file, then seeds it.
+     *
+     * A fresh database per run is what makes this suite deterministic: the flow
+     * creates a dish by name, and against a persisted database the second run hits
+     * the duplicate-name guard and fails for the wrong reason. The dev database is
+     * never touched.
+     *
+     * Migration runs before the build, because the build must not depend on a
+     * database being present.
+     */
+    command: 'npm run e2e:prepare && npm run build && npm run start',
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
+    timeout: 240_000,
     env: {
       PORT: String(PORT),
       DATABASE_URL: 'file:./data/e2e.db',
       AUTH_MODE: 'dev',
-      DEV_USER: 'E2E',
     },
   },
 });

@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "e2e:prepare": "node -e \"for (const s of ['','-journal','-wal','-shm']) require('node:fs').rmSync('data/e2e.db'+s,{force:true})\" && tsx src/db/migrate.ts && tsx src/db/seed/run.ts",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",

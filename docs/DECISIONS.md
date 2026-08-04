@@ -246,6 +246,53 @@ silently reinterpret every gram already recorded.
 
 ---
 
+## 2026-08-04 — `/menu/new` is never prerendered
+
+**Decision.** `export const dynamic = 'force-dynamic'` on `src/app/menu/new/page.tsx`.
+
+**Reason.** The page reads the catalogue size and whether the week already has a
+menu, and it takes no route params — so Next statically prerendered it. That has
+two consequences, both bad: the production build starts requiring a populated
+database, and the deployed page shows whatever dish count existed when the build
+ran. The E2E run surfaced it as a build failure against a fresh database, which is
+the friendlier way to find out.
+
+**General rule for this project:** any page that reads the database must be
+dynamic. Static prerendering is only correct for pages like `/dishes/new`, which
+renders a client form and touches nothing.
+
+---
+
+## 2026-08-04 — E2E deletes and reseeds its own database
+
+**Decision.** `npm run e2e:prepare` removes `data/e2e.db`, migrates and seeds it;
+the Playwright `webServer` runs it before building.
+
+**Reason.** The smoke flow creates a dish by name. Against a persisted database the
+second run trips the duplicate-name guard and fails for a reason unrelated to what
+is being tested. A fresh database per run makes the suite deterministic, and the
+dev database is never involved.
+
+---
+
+## 2026-08-04 — Form state uses functional updates
+
+**Decision.** Every `setState` in `dish-form.tsx` takes the updater form.
+
+**Reason.** Not style — a bug. Choosing an autocomplete suggestion fires `onPick`
+and `onRawNameChange` back to back inside one event handler. With
+`setRows(rows.map(...))` both calls read the same stale snapshot, so the second
+overwrote the first and the chosen ingredient was silently dropped: the live
+calorie preview fell back to "невідомо" and submission sent the raw text instead
+of the resolved name.
+
+SPEC §12 deliberately excludes React components from unit testing, so the
+Playwright smoke run is the only thing that would ever have caught this. It did,
+on its first execution — which is a decent argument for the one E2E test the spec
+asks for.
+
+---
+
 ## 2026-08-04 — Calendar arithmetic in the domain, "today" outside it
 
 **Decision.** `domain/dates.ts` does pure UTC arithmetic on `YYYY-MM-DD`
