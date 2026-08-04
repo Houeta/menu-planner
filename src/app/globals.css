@@ -1,0 +1,171 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens (SPEC §7 design brief).
+ *
+ * Palette: a fresh-market green with a citrus-zest accent. Deliberately NOT the
+ * cream + contrast-serif + terracotta combination the brief forbids as the
+ * default look of every AI-generated food app.
+ *
+ * `--leftover-*` is its own token family, not a tint of the primary: a meal
+ * covered by leftovers is a distinct state the brief requires to read
+ * differently from a normal slot at a glance.
+ *
+ * Contrast targets: body text and shopping-list rows clear WCAG AA against
+ * their backgrounds, because the list is read on a phone in bright supermarket
+ * lighting.
+ */
+:root {
+  --radius: 0.75rem;
+
+  --background: oklch(0.99 0.004 145);
+  --foreground: oklch(0.22 0.025 160);
+
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+
+  --primary: oklch(0.48 0.115 155);
+  --primary-foreground: oklch(0.985 0.008 145);
+
+  --secondary: oklch(0.955 0.014 148);
+  --secondary-foreground: oklch(0.3 0.04 158);
+
+  --muted: oklch(0.96 0.008 150);
+  --muted-foreground: oklch(0.52 0.02 160);
+
+  --accent: oklch(0.86 0.165 96);
+  --accent-foreground: oklch(0.28 0.05 92);
+
+  --destructive: oklch(0.54 0.19 20);
+  --destructive-foreground: oklch(0.985 0.008 145);
+
+  --leftover: oklch(0.74 0.13 62);
+  --leftover-foreground: oklch(0.27 0.06 60);
+  --leftover-surface: oklch(0.965 0.03 75);
+
+  --border: oklch(0.91 0.011 150);
+  --input: oklch(0.91 0.011 150);
+  --ring: oklch(0.48 0.115 155);
+
+  --chart-1: oklch(0.48 0.115 155);
+  --chart-2: oklch(0.86 0.165 96);
+  --chart-3: oklch(0.74 0.13 62);
+  --chart-4: oklch(0.58 0.13 220);
+  --chart-5: oklch(0.54 0.19 20);
+}
+
+.dark {
+  --background: oklch(0.19 0.02 160);
+  --foreground: oklch(0.95 0.008 145);
+
+  --card: oklch(0.235 0.022 160);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.235 0.022 160);
+  --popover-foreground: var(--foreground);
+
+  --primary: oklch(0.72 0.135 155);
+  --primary-foreground: oklch(0.19 0.03 160);
+
+  --secondary: oklch(0.29 0.028 158);
+  --secondary-foreground: oklch(0.93 0.012 148);
+
+  --muted: oklch(0.28 0.022 158);
+  --muted-foreground: oklch(0.72 0.018 155);
+
+  --accent: oklch(0.82 0.15 96);
+  --accent-foreground: oklch(0.22 0.04 92);
+
+  --destructive: oklch(0.65 0.18 22);
+  --destructive-foreground: oklch(0.19 0.03 160);
+
+  --leftover: oklch(0.78 0.12 64);
+  --leftover-foreground: oklch(0.2 0.04 60);
+  --leftover-surface: oklch(0.3 0.045 66);
+
+  --border: oklch(0.33 0.024 158);
+  --input: oklch(0.33 0.024 158);
+  --ring: oklch(0.72 0.135 155);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-leftover: var(--leftover);
+  --color-leftover-foreground: var(--leftover-foreground);
+  --color-leftover-surface: var(--leftover-surface);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Both faces ship full Cyrillic including і, ї, є, ґ (SPEC §7). */
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-unbounded), var(--font-manrope), sans-serif;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: 'cv11', 'ss01';
+    /* Ukrainian copy is long; avoid ragged single words on narrow screens. */
+    text-wrap: pretty;
+  }
+
+  /* Focus must stay visible: the app is fully keyboard-operable (SPEC §13 M3). */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+
+  /* Tap targets big enough to hit one-handed in a shop (SPEC §7). */
+  @media (pointer: coarse) {
+    button,
+    [role='button'],
+    a,
+    label {
+      min-height: 2.75rem;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

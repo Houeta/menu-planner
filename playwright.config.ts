@@ -1,0 +1,45 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const PORT = 3100;
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+
+/**
+ * Smoke coverage only (SPEC §12): add a dish → generate a menu → open the
+ * shopping list. Correctness lives in the domain unit tests; these runs exist to
+ * prove the layers are wired together.
+ *
+ * The suite drives a mobile viewport by default because that is the primary
+ * design target (SPEC §7).
+ */
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
+  use: {
+    baseURL: BASE_URL,
+    locale: 'uk-UA',
+    timezoneId: 'Europe/Kyiv',
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    { name: 'mobile', use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+  ],
+  webServer: {
+    // A dedicated SQLite file keeps E2E runs from touching the dev database.
+    command: 'npm run build && npm run start',
+    url: BASE_URL,
+    reuseExistingServer: !process.env.CI,
+    timeout: 180_000,
+    env: {
+      PORT: String(PORT),
+      DATABASE_URL: 'file:./data/e2e.db',
+      AUTH_MODE: 'dev',
+      DEV_USER: 'E2E',
+    },
+  },
+});

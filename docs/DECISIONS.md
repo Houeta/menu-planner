@@ -1,0 +1,191 @@
+# Architecture decisions
+
+Decisions not already fixed by [`SPEC.md`](SPEC.md), recorded per SPEC §14:
+date, decision, reason, alternatives considered. Newest last.
+
+---
+
+## 2026-08-04 — Next.js 16 instead of Next.js 15
+
+**Decision.** Build on Next.js 16.3 / React 19.2.
+
+**Reason.** SPEC §1 names Next.js 15 because that was current when it was
+written. This is a greenfield repository with no migration cost, and every
+reason the spec gives for the choice — App Router, React 19, Tailwind, "Claude
+Design output pastes in without a rewrite" — holds identically on 16.
+
+**Alternatives.** Pin 15 as literally written: rejected, it would start the
+project on a release line already heading out of active support.
+
+---
+
+## 2026-08-04 — TypeScript 6.0, not 7.0
+
+**Decision.** Pin `typescript@6.0.3`.
+
+**Reason.** TypeScript 7 is the native compiler rewrite and is the current
+`latest` tag, but `typescript-eslint@8` declares `typescript >=4.8.4 <6.1.0`.
+Taking 7 would silently drop lint coverage — including the layer-boundary rules
+that protect the architecture. 6.0 is the newest version the whole toolchain
+agrees on.
+
+**Alternatives.** TypeScript 7 with linting degraded, or 5.9 for maximum
+conservatism. Rejected in both directions.
+
+**Revisit when** typescript-eslint supports the 7.x line.
+
+---
+
+## 2026-08-04 — Design tokens in CSS, not `tailwind.config`
+
+**Decision.** Tokens live in `@theme` inside `src/app/globals.css`. No
+`tailwind.config.ts`.
+
+**Reason.** Tailwind v4 is configured CSS-first; a JS config file is a
+compatibility shim. SPEC §7 step 3 says to extract tokens "into
+`tailwind.config` and `globals.css`" — with v4 that collapses into one place,
+which is what the step was really asking for.
+
+---
+
+## 2026-08-04 — Zod schemas live in `src/schemas/`
+
+**Decision.** Add a `src/schemas/` directory, absent from the SPEC §2 tree.
+
+**Reason.** CLAUDE.md requires one Zod schema per concept, shared by Server
+Actions, MCP tools and bot handlers. Putting them in `services/` would make the
+schemas import-cycle with the functions that use them; putting them in `domain/`
+would give the domain a runtime dependency it is explicitly not allowed to have.
+A sibling layer that both can import is the simplest arrangement that satisfies
+both rules.
+
+---
+
+## 2026-08-04 — `GenerateParams` split from `GenerateInput`
+
+**Decision.** `GenerateParams` (in `domain/types.ts`) holds only the persistable
+knobs stored in `menus.params`. The dish catalogue, ratings, usage history and
+locked slots travel in a separate `GenerateInput` type.
+
+**Reason.** SPEC §5 lists `lockedSlots` inside `GenerateParams`, but SPEC §3
+also stores `params` as JSON "for repeat". Serialising live slot rows into that
+column would make a stored parameter set stale the moment a slot changed, and
+regeneration would replay old data. Splitting keeps `menus.params` meaningful.
+
+---
+
+## 2026-08-04 — `kcal_override` is per serving
+
+**Decision.** `dishes.kcal_override` means kcal for ONE serving.
+
+**Reason.** SPEC §3 introduces it as the exception to
+"`kcal_per_serving` is not stored", so the quantity it replaces is a per-serving
+figure. The spec does not state the unit explicitly; this reading is the one
+that makes the invariant coherent.
+
+---
+
+## 2026-08-04 — Optional ingredients excluded from kcal by default
+
+**Decision.** `computeDishKcal` skips `is_optional` lines unless asked for them.
+
+**Reason.** SPEC §6 already excludes optional ingredients from the shopping list
+by default. Counting them toward calories while not buying them would make the
+two views disagree about the same dish.
+
+---
+
+## 2026-08-04 — Ingredient synonymy comes from aliases, not string distance
+
+**Decision.** `domain/fuzzy.ts` combines trigram Dice, Levenshtein ratio, token
+stems and whole-word containment, taking the BEST of the four. Synonyms are
+resolved only through `ingredient_aliases`, which is searched in the same pass.
+
+**Reason.** No string metric relates `томати` to `помідори` or `лук` to
+`цибуля` — they share no substring. SPEC §8's example of `томати` scoring 0.82
+against `помідори свіжі` is only reachable through an alias, so the seed
+catalogue ships those aliases and the MCP flow steers models to
+`add_ingredient_alias`. String similarity is scoped to what it can actually do:
+spelling and Ukrainian case endings.
+
+Taking the maximum rather than a weighted blend matters because each metric
+catches a different failure mode; averaging drags every strong signal toward the
+mean and pushes real matches under the 0.55 threshold.
+
+**Consequence.** Alias coverage in the seed data is a correctness concern, not
+convenience.
+
+---
+
+## 2026-08-04 — Layer boundaries via `no-restricted-imports`
+
+**Decision.** Enforce the domain purity and services-only rules with ESLint's
+built-in `no-restricted-imports`, not `eslint-plugin-boundaries`.
+
+**Reason.** There are exactly two rules to enforce. The built-in rule expresses
+both in about forty lines of config with no extra dependency and no plugin
+version to track against ESLint 10.
+
+**Caveat.** Relative escapes are enumerated for one and two `../` hops, which
+covers `src/domain/` at its actual depth. If the domain ever nests a third
+level, extend the list.
+
+---
+
+## 2026-08-04 — Coverage thresholds scoped to the domain
+
+**Decision.** Vitest enforces 90% line coverage over `src/domain/**` only, with
+no repository-wide threshold.
+
+**Reason.** SPEC §12 says explicitly not to chase coverage, and lists the
+modules where a silent bug is expensive; it also says not to test React
+components, MCP wrappers or Telegram handlers. A global percentage would push
+toward writing exactly the tests the spec rejects.
+
+---
+
+## 2026-08-04 — Migrations applied by a dedicated container
+
+**Decision.** `docker compose up` runs a one-shot `migrate` service that the
+`app` service waits on via `service_completed_successfully`.
+
+**Reason.** SPEC §1 forbids on-the-fly migrations, and SPEC §13 M0 requires
+`docker compose up` to yield a working app. A migration step that is its own
+container satisfies both: it is explicit and observable, and the web process
+never touches the schema. The `migrator` image target keeps dev dependencies so
+Drizzle's migrator is available; the runtime image stays lean.
+
+---
+
+## 2026-08-04 — `PRAGMA foreign_keys` enabled through `getDb()`
+
+**Decision.** `getDb()` returns a promise that enables the pragma once before
+handing back the Drizzle handle.
+
+**Reason.** SQLite ignores foreign keys unless the pragma is set per connection,
+and the schema depends on ON DELETE CASCADE. Setting it fire-and-forget at
+import time would race the first query.
+
+---
+
+## 2026-08-04 — Unresolvable `pcs` amounts stay `pcs` in the shopping list
+
+**Decision.** When an ingredient is counted in pieces and has no `avg_weight_g`,
+conversion returns the amount in `pcs` with a warning, and the shopping list
+aggregates per (ingredient, unit) — so one ingredient can produce two lines.
+
+**Reason.** SPEC §4 requires such ingredients to stay in `pcs` all the way to
+the shopping list. The alternative, forcing a single unit per ingredient, would
+mean either dropping the amount or inventing a weight.
+
+---
+
+## 2026-08-04 — Calendar arithmetic in the domain, "today" outside it
+
+**Decision.** `domain/dates.ts` does pure UTC arithmetic on `YYYY-MM-DD`
+strings. Resolving the current date in `Europe/Kyiv` lives in `src/lib/clock.ts`.
+
+**Reason.** Reading a clock is I/O and would make the domain non-deterministic,
+breaking the fixed-seed reproducibility the generator tests rely on. The zone
+cannot be ignored either: at 01:00 in Kyiv it is still yesterday in UTC, which
+would plan the wrong week and fire reminders a day early.
