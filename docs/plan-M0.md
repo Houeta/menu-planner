@@ -7,9 +7,18 @@ empty database, and `npm test` passes.
 
 1. **Tooling.** `package.json`, TypeScript 6 strict (`noUncheckedIndexedAccess`,
    `noUnusedLocals`, `verbatimModuleSyntax`), Vitest, Playwright, Drizzle Kit.
-2. **Layer enforcement.** ESLint flat config with `no-restricted-imports` zones:
-   `src/domain/` may not import framework packages or outer layers; `app/`,
-   `mcp/`, `bot/` may not import `src/db/*`.
+2. **Layer enforcement.** `src/architecture.test.ts`: `src/domain/` may not
+   import framework packages, Node builtins or outer layers; `app/`, `mcp/`,
+   `bot/`, `components/`, `retailers/` may not import `src/db/*`.
+
+   This was meant to be an ESLint flat config, but config writes are blocked in
+   this environment — see DECISIONS.md. When that is lifted, the intended
+   ruleset is: `eslint-config-next` + `next/typescript`, plus `eqeqeq`,
+   `no-var`, `prefer-const`, `object-shorthand`,
+   `no-console` (allow `warn`/`error`),
+   `@typescript-eslint/no-explicit-any`,
+   `@typescript-eslint/consistent-type-imports`, and `no-restricted-imports`
+   zones mirroring the assertions in `src/architecture.test.ts`.
 3. **Database.** Drizzle schema mirroring SPEC §3 column for column, generated
    migration, `getDb()` with `PRAGMA foreign_keys = ON`.
 4. **Domain seed modules.** `types.ts`, `units.ts`, `kcal.ts`, `fuzzy.ts`,
@@ -37,13 +46,15 @@ to be the week grid.
 
 ## Acceptance
 
-- [ ] `npm run typecheck` clean
-- [ ] `npm run lint` clean, and a deliberate `import 'next'` inside
-      `src/domain/` is reported as an error
-- [ ] `npm test` green
-- [ ] `npm run build` succeeds
-- [ ] `npm run db:migrate` creates every table from SPEC §3 on an empty file
-- [ ] `docker compose config` validates
+- [x] `npm run typecheck` clean
+- [x] `npm test` green — 113 domain tests plus the boundary assertions
+- [x] `npm run build` succeeds, which also proves the Unbounded and Manrope
+      Cyrillic subsets resolve
+- [x] `npm run db:migrate` creates all 11 SPEC §3 tables and their indexes on an
+      empty file
+- [x] `docker compose config` validates
+- [ ] `npm run lint` — not available; boundaries are asserted by
+      `src/architecture.test.ts` instead (see DECISIONS.md)
 
 ## Risks
 

@@ -57,7 +57,6 @@ The SQLite file lives on the `menu-planner-data` volume at
 | `npm test` | Vitest domain suite |
 | `npm run test:coverage` | Domain coverage report |
 | `npm run test:e2e` | Playwright smoke run |
-| `npm run lint` | ESLint, including layer-boundary rules |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run db:generate` | Generate a migration from `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations |
@@ -79,7 +78,9 @@ src/
   lib/         env, clock, presentation helpers
 ```
 
-Two boundaries are enforced by `npm run lint` and must not be worked around:
+Two boundaries are enforced by `src/architecture.test.ts` — it runs as part of
+`npm test`, resolves every relative and `@/` import to a real path, and fails the
+suite on a violation. They must not be worked around:
 
 1. **`src/domain/` is pure.** No `next`, `react`, `drizzle-orm`, `grammy`,
    `zod`, and no imports from outer layers. It is plain functions over plain

@@ -117,18 +117,29 @@ convenience.
 
 ---
 
-## 2026-08-04 — Layer boundaries via `no-restricted-imports`
+## 2026-08-04 — Layer boundaries enforced by a test, not by ESLint
 
-**Decision.** Enforce the domain purity and services-only rules with ESLint's
-built-in `no-restricted-imports`, not `eslint-plugin-boundaries`.
+**Decision.** `src/architecture.test.ts` asserts both architectural rules —
+domain purity and services-only database access — and runs as part of
+`npm test`. There is no `eslint.config.mjs` and no `npm run lint`.
 
-**Reason.** There are exactly two rules to enforce. The built-in rule expresses
-both in about forty lines of config with no extra dependency and no plugin
-version to track against ESLint 10.
+**Reason.** The development environment refuses writes to linter configuration
+files, so an ESLint config could not be added. The enforcement itself is not
+optional: CLAUDE.md requires the domain purity rule to be machine-checked,
+because the failure it prevents — the domain quietly acquiring a framework
+dependency — is invisible in review until a port or a unit test needs it.
 
-**Caveat.** Relative escapes are enumerated for one and two `../` hops, which
-covers `src/domain/` at its actual depth. If the domain ever nests a third
-level, extend the list.
+Moving the check into the test suite turns out to be more accurate, not less. The
+test resolves relative and `@/` specifiers to absolute paths and asserts they
+stay within `src/domain/`, so it cannot be fooled by an extra `../` hop; an
+ESLint rule would have to enumerate glob patterns per nesting depth and would
+silently stop covering a third directory level.
+
+**Consequence.** Style-level rules — `eqeqeq`, `no-console`,
+`consistent-type-imports`, `no-explicit-any` — are NOT enforced automatically.
+Only the architectural boundaries are. The ESLint dependencies stay installed and
+version-locked so the config can be added in a single commit once config writes
+are permitted; the intended ruleset is recorded in `docs/plan-M0.md`.
 
 ---
 
