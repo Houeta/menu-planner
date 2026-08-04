@@ -293,6 +293,38 @@ asks for.
 
 ---
 
+## 2026-08-04 — npm is pinned to 11 inside the Docker build
+
+**Decision.** The `deps` stage runs `npm install -g npm@11` before `npm ci`.
+
+**Reason.** `node:22-alpine` bundles npm 10, and npm 10 and npm 11 compute
+different dependency trees from the same `package-lock.json`. npm 10 rejects this
+lockfile outright:
+
+```
+npm error `npm ci` can only install packages when your package.json and
+npm error package-lock.json ... are in sync.
+npm error Missing: esbuild@0.28.1 from lock file
+```
+
+`esbuild@0.28.1` is `tsx`'s nested copy; the top level hoists `0.25.12` to satisfy
+`drizzle-kit`. npm 11 installs it happily — verified side by side in the same base
+image: npm 10 fails with EUSAGE, npm 11 reports "added 573 packages".
+
+**Alternatives rejected.** Regenerating the lock under npm 10 breaks local
+development, which runs npm 11. Switching to `npm install` in the image gives up
+reproducible builds, which is the entire reason for using `npm ci`. Moving to
+`node:24-alpine` would get npm 11 for free but contradicts SPEC §1's Node 22 LTS.
+
+**Note.** An earlier `npm install --package-lock-only` was also needed: npm 11 had
+installed `tsx`'s nested esbuild without recording it in the lockfile at all.
+
+**Lesson.** `docker compose config` validating proves nothing about the build. That
+gap is why the M0 pull request left "docker compose up end to end" explicitly
+unchecked rather than implying it worked.
+
+---
+
 ## 2026-08-04 — Calendar arithmetic in the domain, "today" outside it
 
 **Decision.** `domain/dates.ts` does pure UTC arithmetic on `YYYY-MM-DD`

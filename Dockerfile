@@ -9,6 +9,15 @@
 FROM node:22-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
+
+# node:22-alpine bundles npm 10, but this lockfile is authored by npm 11, and the
+# two compute different trees: npm 10 reports esbuild@0.28.1 — tsx's nested copy —
+# as "missing from lock file" and `npm ci` refuses outright. Pinning npm to the
+# major version that wrote the lockfile is the fix. Regenerating the lock under
+# npm 10 is not an option while local development runs npm 11, and dropping to
+# `npm install` would give up reproducible builds.
+RUN npm install -g npm@11
+
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
