@@ -32,7 +32,7 @@ export default function HomePage() {
   const dates = weekDates(currentWeekStart);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 pb-24 sm:pb-8">
       <header className="flex flex-col gap-1">
         <p className="text-sm font-medium text-muted-foreground">Тиждень</p>
         <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
@@ -72,9 +72,8 @@ export default function HomePage() {
       <aside className="rounded-lg border border-dashed border-border bg-muted/40 p-4">
         <h2 className="font-display text-base font-medium">Ще нічого не заплановано</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Каталог страв і генератор меню з&apos;являться на наступних кроках. Поки що
-          готова тільки основа: схема бази даних, конверсія одиниць і розрахунок
-          калорійності.
+          Каталог страв уже працює — можна додавати страви й інгредієнти.
+          Генератор меню та список покупок з&apos;являться на наступному кроці.
         </p>
         <Link
           href="/dishes"
