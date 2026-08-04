@@ -191,6 +191,61 @@ mean either dropping the amount or inventing a weight.
 
 ---
 
+## 2026-08-04 — Service tests use a real SQLite file, never `:memory:`
+
+**Decision.** `src/services/catalogue.test.ts` writes to
+`data/test-catalogue-<pid>.db` and deletes it afterwards.
+
+**Reason.** `@libsql/client` opens a SEPARATE connection for `transaction()`, and
+an in-memory SQLite database belongs to exactly one connection. With
+`DATABASE_URL=':memory:'` the migration and the first few queries share one
+connection, then the first service call that opens a transaction — which is every
+`createIngredient` and `createDish` — lands in a brand-new empty database, and
+every subsequent query fails with "no such table". The symptom is confusing
+because it appears one test late.
+
+Production is unaffected: it always uses a file. But the test has to use a file
+too, which is also more faithful to how the code actually runs.
+
+**Consequence.** Tests are named per process id so parallel vitest workers cannot
+collide on the same file.
+
+---
+
+## 2026-08-04 — Row assembly, not row mapping
+
+**Decision.** `src/db/hydrate.ts` contains assembly helpers (flatten alias rows,
+nest ingredient rows inside a dish) but no row-to-entity mapper.
+
+**Reason.** Drizzle already returns booleans as booleans and JSON columns as typed
+arrays, so `IngredientRow` is structurally `Ingredient` and a mapper would be an
+identity function — exactly the speculative layer YAGNI warns about. TypeScript
+verifies the structural compatibility at the assembly site, so if a row and its
+entity ever diverge the compiler flags it and a real conversion gets written then.
+
+---
+
+## 2026-08-04 — Ingredient merge sums colliding recipe lines
+
+**Decision.** When both the source and target ingredient appear in the same dish,
+`mergeIngredients` sums the two amounts into one line rather than failing.
+Differing units are converted to the ingredient's base unit first; if either side
+cannot be converted, the whole merge is refused and names the offending dish.
+
+**Reason.** `dish_ingredients` is keyed on `(dish_id, ingredient_id)`, so naively
+repointing the source line is a primary-key violation. This is not an edge case:
+it is what happens whenever someone has recorded both `помідори` and `томати` in
+one recipe, which is precisely the mess merge exists to clean up.
+
+Collision analysis runs BEFORE the transaction opens, so a refusal produces a
+message naming the dish instead of a raw SQLite constraint error.
+
+**Also refused:** merging ingredients whose `base_unit` differs. Recipe lines keep
+the unit the user typed, so repointing them at a millilitre-based ingredient would
+silently reinterpret every gram already recorded.
+
+---
+
 ## 2026-08-04 — Calendar arithmetic in the domain, "today" outside it
 
 **Decision.** `domain/dates.ts` does pure UTC arithmetic on `YYYY-MM-DD`
