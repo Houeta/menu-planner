@@ -127,7 +127,7 @@ Never commit `.env`, the bot token, or the MCP and cron bearer tokens.
 | M0 | Scaffold: schema, migrations, Docker, tooling | done |
 | M1 | Catalogue: ingredients and dishes, fuzzy autocomplete, seed data | done |
 | M2 | Menu generator and shopping list | done |
-| M3 | Design pass on the week grid and shopping list | planned |
+| M3 | Design pass on the week grid and shopping list | done |
 | M4 | MCP server and the ingredient-naming skill | planned |
 | M5 | Telegram bot: approval flow and reminders | planned |
 | M6 | Retailer abstraction and the ATB research note | planned |

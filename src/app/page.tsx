@@ -51,7 +51,7 @@ function TodayCard({
               </span>
 
               {slot?.dish == null ? (
-                <span className="flex-1 text-sm text-muted-foreground/70">не заплановано</span>
+                <span className="flex-1 text-sm text-muted-foreground">не заплановано</span>
               ) : (
                 <span className="flex flex-1 flex-col">
                   <Link href={`/dishes/${slot.dish.id}`} className="font-medium hover:underline">
@@ -169,6 +169,10 @@ export default async function HomePage({
             slots={menu.slots}
             today={currentDate}
             kcalByDate={menu.kcalByDate}
+            kcalTarget={{
+              min: menu.params.dailyKcalMin,
+              max: menu.params.dailyKcalMax,
+            }}
           />
         </>
       )}

@@ -99,12 +99,10 @@ export function ShoppingListView({
             <li key={`${line.ingredient.id}-${line.unit}`}>
               {/* Large tap target and high contrast: this is read one-handed in
                   bright supermarket lighting. */}
-              <label
-                className={cn(
-                  'flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3',
-                  isChecked && 'opacity-55',
-                )}
-              >
+              {/* A ticked row is de-emphasised with colour and a strike, not with
+                  blanket opacity: opacity drags the text below AA and would hide
+                  the row from the contrast audit rather than fix it. */}
+              <label className="flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3">
                 <input
                   type="checkbox"
                   checked={isChecked}
@@ -114,7 +112,10 @@ export function ShoppingListView({
 
                 <span className="flex flex-1 flex-col">
                   <span
-                    className={cn('font-medium', isChecked && 'line-through')}
+                    className={cn(
+                      'font-medium',
+                      isChecked && 'text-muted-foreground line-through',
+                    )}
                   >
                     {line.ingredient.canonicalName}
                   </span>
@@ -128,7 +129,12 @@ export function ShoppingListView({
                   )}
                 </span>
 
-                <span className="shrink-0 text-right text-base font-semibold tabular-nums">
+                <span
+                  className={cn(
+                    'shrink-0 text-right text-base font-semibold tabular-nums',
+                    isChecked && 'text-muted-foreground',
+                  )}
+                >
                   {line.packs === null
                     ? `${formatAmount(line.amount)} ${BASE_UNIT_LABELS[line.unit]}`
                     : `${line.packs.count} × ${line.packs.label}`}

@@ -325,6 +325,54 @@ unchecked rather than implying it worked.
 
 ---
 
+## 2026-08-05 — Dark mode follows the OS; the class variant is gone
+
+**Decision.** `@custom-variant dark (@media (prefers-color-scheme: dark))`, with the
+dark tokens in a media query rather than under a `.dark` class.
+
+**Reason.** The class-based variant shadcn ships was dead code: nothing in the app
+ever added a `.dark` class, so the entire dark palette never rendered — which is
+precisely how its 1.32:1 leftovers text went unnoticed. A household app for two
+people needs neither a theme toggle nor the state one would have to persist;
+honouring the OS preference is the whole requirement. `color-scheme` is declared in
+both themes so native controls and scrollbars follow along.
+
+**Consequence.** Adding a manual toggle later means reintroducing the class variant
+alongside the media query. Not needed now, and `e2e/design.spec.ts` asserts the dark
+palette actually renders so this cannot silently regress.
+
+---
+
+## 2026-08-05 — Contrast is enforced by a browser test, not an audit
+
+**Decision.** `e2e/design.spec.ts` computes contrast for every element with its own
+visible text, in both themes, and fails the suite below AA.
+
+**Reason.** A static audit goes stale the instant a token changes, and all three
+contrast defects this milestone fixed were invisible in review. The test measures
+what a browser actually paints.
+
+Two things it has to get right, both learned the hard way:
+
+- **Colours must be resolved by painting, not parsing.** Chromium reports computed
+  colours as `lab(…)` / `oklab(…)`; the first version required hex and therefore
+  examined ZERO elements while reporting zero failures. It now fills one canvas
+  pixel and reads it back.
+- **Translucent layers must be composited.** Tailwind modifiers such as
+  `bg-primary/5` are genuinely semi-transparent; treating them as opaque produced
+  absurd ratios like 1.05:1 for perfectly legible text. Every layer up to the first
+  opaque ancestor is painted in order, and translucent text colours are composited
+  over their own background.
+
+**Consequence.** The audit reports how many elements it examined and the test
+asserts that count, so a future selector break cannot restore a vacuous pass.
+
+**Related.** Blanket `opacity` on de-emphasised UI is avoided: it drags text below AA
+and hides the element from this audit instead of fixing it. Ticked shopping rows use
+colour plus a strike-through.
+
+---
+
 ## 2026-08-04 — Calendar arithmetic in the domain, "today" outside it
 
 **Decision.** `domain/dates.ts` does pure UTC arithmetic on `YYYY-MM-DD`

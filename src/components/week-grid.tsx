@@ -2,7 +2,8 @@ import Link from 'next/link';
 
 import { replaceSlotFormAction, toggleSlotLockFormAction } from '@/app/menu/actions';
 import { KcalFigure } from '@/components/kcal-figure';
-import { weekDates, type IsoDate } from '@/domain/dates';
+import { KcalMeter } from '@/components/kcal-meter';
+import { isoWeekday, weekDates, type IsoDate } from '@/domain/dates';
 import { computeDishKcal } from '@/domain/kcal';
 import { MEAL_TYPES, type MealType, type MenuSlotWithDish } from '@/domain/types';
 import { MEAL_TYPE_LABELS, WEEKDAY_SHORT_LABELS, formatCookTime } from '@/lib/labels';
@@ -12,9 +13,12 @@ import { cn } from '@/lib/utils';
  * The week grid — the hero of the home page (SPEC §7: no marketing block, the grid
  * IS the product).
  *
- * A slot covered by leftovers gets its own visual treatment rather than a muted
- * version of a normal slot: the brief calls for it, and the information is
- * genuinely different — nothing needs cooking, and the food is already bought.
+ * The leftovers relationship is drawn as a chain rather than implied. A slot that
+ * feeds later meals carries a solid ember rule and says how many meals it covers;
+ * each covered slot carries a dashed ember rule and points back at the day it came
+ * from. SPEC §5 calls this pass the biggest real-world saving in the app and §7
+ * requires the state to read differently at a glance — so it gets structure, not
+ * just a tint.
  */
 
 const MENU_ID_FIELD = 'menuId';
@@ -25,10 +29,22 @@ type WeekGridProps = {
   readonly slots: readonly MenuSlotWithDish[];
   readonly today: IsoDate;
   readonly kcalByDate: ReadonlyMap<IsoDate, number>;
+  /** Generation targets, so the band meter has something to measure against. */
+  readonly kcalTarget: { readonly min: number; readonly max: number };
 };
 
-function dayLabel(date: IsoDate, index: number): string {
-  return `${WEEKDAY_SHORT_LABELS[index] ?? ''} ${Number(date.slice(8, 10))}`;
+function weekdayLabel(date: IsoDate): string {
+  return WEEKDAY_SHORT_LABELS[isoWeekday(date) - 1] ?? '';
+}
+
+function dayNumber(date: IsoDate): number {
+  return Number(date.slice(8, 10));
+}
+
+/** How many meals one cooking session feeds, in Ukrainian. */
+function mealsCoveredLabel(coveredCount: number): string {
+  const total = coveredCount + 1;
+  return total >= 5 ? `готуємо на ${total} прийомів` : `готуємо на ${total} прийоми`;
 }
 
 function SlotActions({
@@ -43,8 +59,8 @@ function SlotActions({
   const seed = slot.id * 7919 + slot.date.charCodeAt(9);
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-      {!slot.isLocked && slot.coveredBySlotId === null && (
+    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+      {!slot.isLocked && (
         <form action={replaceSlotFormAction}>
           <input type="hidden" name={MENU_ID_FIELD} value={menuId} />
           <input type="hidden" name="date" value={slot.date} />
@@ -52,27 +68,25 @@ function SlotActions({
           <input type="hidden" name="seed" value={seed} />
           <button
             type="submit"
-            className="text-xs text-primary underline underline-offset-2"
+            className="text-xs font-medium text-primary underline underline-offset-2"
           >
             Інший варіант
           </button>
         </form>
       )}
 
-      {slot.coveredBySlotId === null && (
-        <form action={toggleSlotLockFormAction}>
-          <input type="hidden" name={MENU_ID_FIELD} value={menuId} />
-          <input type="hidden" name="date" value={slot.date} />
-          <input type="hidden" name="mealType" value={slot.mealType} />
-          <input type="hidden" name="isLocked" value={String(!slot.isLocked)} />
-          <button
-            type="submit"
-            className="text-xs text-muted-foreground underline underline-offset-2"
-          >
-            {slot.isLocked ? 'Зняти фіксацію' : 'Зафіксувати'}
-          </button>
-        </form>
-      )}
+      <form action={toggleSlotLockFormAction}>
+        <input type="hidden" name={MENU_ID_FIELD} value={menuId} />
+        <input type="hidden" name="date" value={slot.date} />
+        <input type="hidden" name="mealType" value={slot.mealType} />
+        <input type="hidden" name="isLocked" value={String(!slot.isLocked)} />
+        <button
+          type="submit"
+          className="text-xs text-muted-foreground underline underline-offset-2"
+        >
+          {slot.isLocked ? 'Зняти фіксацію' : 'Зафіксувати'}
+        </button>
+      </form>
     </div>
   );
 }
@@ -81,104 +95,154 @@ function Slot({
   slot,
   menuId,
   sourceDate,
+  coveredCount,
 }: {
   readonly slot: MenuSlotWithDish | undefined;
   readonly menuId: number | null;
   readonly sourceDate: IsoDate | null;
+  readonly coveredCount: number;
 }) {
-  const isLeftover = slot?.coveredBySlotId !== null && slot?.coveredBySlotId !== undefined;
+  const isLeftover = slot?.coveredBySlotId != null;
+  const isSource = coveredCount > 0;
 
   return (
     <li
       className={cn(
-        'flex flex-col rounded-md border px-3 py-2',
-        isLeftover
-          ? 'border-leftover/40 bg-leftover-surface'
-          : 'border-transparent bg-muted/30',
+        'flex flex-col rounded-md px-3 py-2.5',
+        // The chain: solid rule where cooking happens, dashed where it is reheated.
+        isLeftover && 'border-l-2 border-dashed border-leftover bg-leftover-surface',
+        isSource && 'border-l-2 border-leftover bg-card',
+        !isLeftover && !isSource && 'bg-muted/30',
       )}
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground">
           {MEAL_TYPE_LABELS[slot?.mealType ?? 'breakfast']}
         </span>
-        {slot?.isLocked && (
-          <span className="text-xs text-muted-foreground" title="Зафіксовано">
-            зафіксовано
-          </span>
+        {slot?.isLocked === true && (
+          <span className="text-xs text-muted-foreground">зафіксовано</span>
         )}
       </div>
 
-      {slot?.dish === null || slot === undefined ? (
-        <span className="text-sm text-muted-foreground/70">—</span>
+      {slot?.dish == null ? (
+        // Words, not an em dash: "—" carries no meaning for a screen reader, and
+        // at 70% opacity it measured 2.87:1, below AA.
+        <span className="text-sm text-muted-foreground">не заплановано</span>
       ) : (
         <>
           <Link
             href={`/dishes/${slot.dish.id}`}
             className={cn(
-              'text-sm font-medium hover:underline',
+              'text-sm font-medium leading-snug hover:underline',
               isLeftover && 'text-leftover-foreground',
             )}
           >
             {slot.dish.name}
           </Link>
 
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
             {isLeftover ? (
               <span className="font-medium text-leftover-foreground">
-                залишки{sourceDate === null ? '' : ` від ${Number(sourceDate.slice(8, 10))}-го`}
-                {' · '}готувати не треба
+                ↳ залишки{sourceDate === null ? '' : ` від ${weekdayLabel(sourceDate)}`} ·
+                розігріти
               </span>
             ) : (
-              <span>{formatCookTime(slot.dish.cookTimeMin)}</span>
+              <>
+                <span className="tabular-nums">{formatCookTime(slot.dish.cookTimeMin)}</span>
+                {isSource && (
+                  <span className="font-medium text-leftover-foreground">
+                    · {mealsCoveredLabel(coveredCount)}
+                  </span>
+                )}
+              </>
             )}
-            <KcalFigure kcal={computeDishKcal(slot.dish)} />
+            <KcalFigure kcal={computeDishKcal(slot.dish)} className="tabular-nums" />
           </div>
         </>
       )}
 
-      {menuId !== null && slot !== undefined && <SlotActions menuId={menuId} slot={slot} />}
+      {menuId !== null && slot !== undefined && slot.coveredBySlotId === null && (
+        <SlotActions menuId={menuId} slot={slot} />
+      )}
     </li>
   );
 }
 
-export function WeekGrid({ menuId, weekStart, slots, today, kcalByDate }: WeekGridProps) {
+export function WeekGrid({
+  menuId,
+  weekStart,
+  slots,
+  today,
+  kcalByDate,
+  kcalTarget,
+}: WeekGridProps) {
   const dates = weekDates(weekStart);
   const byDateAndMeal = new Map(
     slots.map((slot) => [`${slot.date}|${slot.mealType}`, slot]),
   );
   const sourceDateById = new Map(slots.map((slot) => [slot.id, slot.date]));
 
+  // How many later meals each cooking session feeds.
+  const coveredCountBySlotId = new Map<number, number>();
+  for (const slot of slots) {
+    if (slot.coveredBySlotId === null) continue;
+    coveredCountBySlotId.set(
+      slot.coveredBySlotId,
+      (coveredCountBySlotId.get(slot.coveredBySlotId) ?? 0) + 1,
+    );
+  }
+
   return (
     <section aria-label="Меню на тиждень" className="flex flex-col gap-3">
-      {dates.map((date, index) => {
+      {dates.map((date) => {
         const isToday = date === today;
         const dayTotal = kcalByDate.get(date) ?? 0;
+        const daySlots = MEAL_TYPES.map((mealType) =>
+          byDateAndMeal.get(`${date}|${mealType}`),
+        );
+        // A day containing a dish with unknown calories has a total that is only a
+        // lower bound; the meter must not pretend otherwise.
+        const isDayComplete = daySlots.every(
+          (slot) => slot?.dish == null || computeDishKcal(slot.dish).isComplete,
+        );
 
         return (
           <article
             key={date}
             id={isToday ? 'today' : undefined}
             className={cn(
-              'rounded-lg border bg-card p-3',
+              'rounded-xl border bg-card p-3 sm:p-4',
               isToday ? 'border-primary/60 ring-1 ring-primary/20' : 'border-border',
             )}
           >
-            <header className="mb-2 flex items-baseline justify-between gap-2">
-              <h3
-                className={cn(
-                  'font-display text-sm font-medium',
-                  isToday ? 'text-primary' : 'text-muted-foreground',
+            <header className="mb-3 flex flex-col gap-1.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3
+                  className={cn(
+                    'font-display text-sm font-medium',
+                    isToday ? 'text-primary' : 'text-muted-foreground',
+                  )}
+                >
+                  <span className="tabular-nums">
+                    {weekdayLabel(date)} {dayNumber(date)}
+                  </span>
+                  {isToday && <span className="ml-2 text-xs"> · сьогодні</span>}
+                </h3>
+                {dayTotal > 0 && (
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {isDayComplete ? '' : '≥ '}
+                    {Math.round(dayTotal)} ккал
+                  </span>
                 )}
-              >
-                {dayLabel(date, index)}
-                {/* Leading space matters: without it the accessible name reads
-                    "Вт 4сьогодні". */}
-                {isToday && <span className="ml-2 text-xs"> · сьогодні</span>}
-              </h3>
+              </div>
+
               {dayTotal > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  {Math.round(dayTotal)} ккал
-                </span>
+                <KcalMeter
+                  total={dayTotal}
+                  min={kcalTarget.min}
+                  max={kcalTarget.max}
+                  isComplete={isDayComplete}
+                />
               )}
             </header>
 
@@ -186,7 +250,7 @@ export function WeekGrid({ menuId, weekStart, slots, today, kcalByDate }: WeekGr
               {MEAL_TYPES.map((mealType: MealType) => {
                 const slot = byDateAndMeal.get(`${date}|${mealType}`);
                 const sourceDate =
-                  slot?.coveredBySlotId === null || slot?.coveredBySlotId === undefined
+                  slot?.coveredBySlotId == null
                     ? null
                     : sourceDateById.get(slot.coveredBySlotId) ?? null;
 
@@ -196,6 +260,9 @@ export function WeekGrid({ menuId, weekStart, slots, today, kcalByDate }: WeekGr
                     slot={slot ?? undefined}
                     menuId={menuId}
                     sourceDate={sourceDate}
+                    coveredCount={
+                      slot === undefined ? 0 : coveredCountBySlotId.get(slot.id) ?? 0
+                    }
                   />
                 );
               })}

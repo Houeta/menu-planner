@@ -123,7 +123,7 @@ export default async function DishesPage({
                 <li key={dish.id}>
                   <Link
                     href={`/dishes/${dish.id}`}
-                    className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary/50"
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/50"
                   >
                     <div className="flex items-baseline justify-between gap-3">
                       <h2 className="font-medium">{dish.name}</h2>
@@ -135,11 +135,11 @@ export default async function DishesPage({
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                       <span>{dish.mealTypes.map((m) => MEAL_TYPE_LABELS[m]).join(' · ')}</span>
                       <span aria-hidden="true">•</span>
-                      <span>{formatCookTime(dish.cookTimeMin)}</span>
+                      <span className="tabular-nums">{formatCookTime(dish.cookTimeMin)}</span>
                       <span aria-hidden="true">•</span>
-                      <KcalFigure kcal={kcal} />
+                      <KcalFigure kcal={kcal} className="tabular-nums" />
                       <span aria-hidden="true">•</span>
-                      <span>{ingredientCount} інгр.</span>
+                      <span className="tabular-nums">{ingredientCount} інгр.</span>
                       {dish.batchFriendly && (
                         <span className="rounded-full bg-leftover-surface px-2 py-0.5 text-xs text-leftover-foreground">
                           на два дні

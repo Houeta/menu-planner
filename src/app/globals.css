@@ -1,7 +1,15 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * Dark mode follows the operating system.
+ *
+ * The class-based variant shadcn ships by default was dead code here: nothing in
+ * the app ever added a `.dark` class, so the entire dark palette never rendered.
+ * A household app for two people does not need a theme toggle and the state it
+ * would have to persist — honouring the OS preference is the whole requirement.
+ */
+@custom-variant dark (@media (prefers-color-scheme: dark));
 
 /*
  * Design tokens (SPEC §7 design brief).
@@ -19,6 +27,7 @@
  * lighting.
  */
 :root {
+  color-scheme: light;
   --radius: 0.75rem;
 
   --background: oklch(0.99 0.004 145);
@@ -48,8 +57,17 @@
   --leftover-foreground: oklch(0.27 0.06 60);
   --leftover-surface: oklch(0.965 0.03 75);
 
+  /*
+   * `--border` is DECORATIVE ONLY — dividers and card edges. At 1.27:1 against the
+   * background it is deliberately quiet, which WCAG permits for decoration.
+   *
+   * `--input` is for anything a person must aim at: field outlines, checkboxes,
+   * switches. Those are UI component boundaries and need 3:1 under WCAG 1.4.11;
+   * it previously shared the decorative value at 1.27:1. Now measured 3.51:1.
+   * Do not collapse these two back into one value.
+   */
   --border: oklch(0.91 0.011 150);
-  --input: oklch(0.91 0.011 150);
+  --input: oklch(0.62 0.02 150);
   --ring: oklch(0.48 0.115 155);
 
   --chart-1: oklch(0.48 0.115 155);
@@ -59,37 +77,50 @@
   --chart-5: oklch(0.54 0.19 20);
 }
 
-.dark {
-  --background: oklch(0.19 0.02 160);
-  --foreground: oklch(0.95 0.008 145);
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Lets native controls and scrollbars follow the theme too. */
+    color-scheme: dark;
 
-  --card: oklch(0.235 0.022 160);
-  --card-foreground: var(--foreground);
-  --popover: oklch(0.235 0.022 160);
-  --popover-foreground: var(--foreground);
+    --background: oklch(0.19 0.02 160);
+    --foreground: oklch(0.95 0.008 145);
 
-  --primary: oklch(0.72 0.135 155);
-  --primary-foreground: oklch(0.19 0.03 160);
+    --card: oklch(0.235 0.022 160);
+    --card-foreground: var(--foreground);
+    --popover: oklch(0.235 0.022 160);
+    --popover-foreground: var(--foreground);
 
-  --secondary: oklch(0.29 0.028 158);
-  --secondary-foreground: oklch(0.93 0.012 148);
+    --primary: oklch(0.72 0.135 155);
+    --primary-foreground: oklch(0.19 0.03 160);
 
-  --muted: oklch(0.28 0.022 158);
-  --muted-foreground: oklch(0.72 0.018 155);
+    --secondary: oklch(0.29 0.028 158);
+    --secondary-foreground: oklch(0.93 0.012 148);
 
-  --accent: oklch(0.82 0.15 96);
-  --accent-foreground: oklch(0.22 0.04 92);
+    --muted: oklch(0.28 0.022 158);
+    --muted-foreground: oklch(0.72 0.018 155);
 
-  --destructive: oklch(0.65 0.18 22);
-  --destructive-foreground: oklch(0.19 0.03 160);
+    --accent: oklch(0.82 0.15 96);
+    --accent-foreground: oklch(0.22 0.04 92);
 
-  --leftover: oklch(0.78 0.12 64);
-  --leftover-foreground: oklch(0.2 0.04 60);
-  --leftover-surface: oklch(0.3 0.045 66);
+    --destructive: oklch(0.65 0.18 22);
+    --destructive-foreground: oklch(0.19 0.03 160);
 
-  --border: oklch(0.33 0.024 158);
-  --input: oklch(0.33 0.024 158);
-  --ring: oklch(0.72 0.135 155);
+    /*
+     * Lightness is FLIPPED relative to the light theme, not copied.
+     *
+     * Copying it put dark text on a dark surface at 1.32:1 — the leftovers state,
+     * which the brief singles out as needing to read at a glance, was invisible
+     * in dark mode. Now 10.13:1 on the surface, 13.53:1 on the background.
+     */
+    --leftover: oklch(0.78 0.12 64);
+    --leftover-foreground: oklch(0.9 0.07 72);
+    --leftover-surface: oklch(0.3 0.045 66);
+
+    /* Decorative divider, then the 3:1 interactive boundary — see light theme. */
+    --border: oklch(0.33 0.024 158);
+    --input: oklch(0.54 0.03 158);
+    --ring: oklch(0.72 0.135 155);
+  }
 }
 
 @theme inline {

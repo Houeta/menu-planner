@@ -71,7 +71,7 @@ export default async function IngredientsPage({
         </section>
       ) : (
         <>
-          <section className="flex flex-col gap-3 rounded-lg border border-border p-4">
+          <section className="flex flex-col gap-3 rounded-xl border border-border p-4">
             <h2 className="font-display text-base font-medium">Обʼєднати дублікати</h2>
             <p className="text-sm text-muted-foreground">
               Усі згадки першого інгредієнта перейдуть на другий, а його назва
@@ -125,7 +125,7 @@ export default async function IngredientsPage({
                 {CATEGORY_LABELS[category]}
               </h2>
 
-              <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+              <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
                 {items.map((item) => (
                   <li key={item.id} className="flex flex-col gap-1 px-4 py-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
