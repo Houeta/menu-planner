@@ -28,6 +28,8 @@ type ShoppingListViewProps = {
   readonly checkedIngredientIds: readonly number[];
   /** Pre-rendered by the domain formatter, ready for the clipboard. */
   readonly copyText: string;
+  /** The retailer view (SPEC §11): markdown with checkboxes and search links. */
+  readonly markdownText: string;
 };
 
 export function ShoppingListView({
@@ -35,6 +37,7 @@ export function ShoppingListView({
   list,
   checkedIngredientIds,
   copyText,
+  markdownText,
 }: ShoppingListViewProps) {
   const [, startTransition] = useTransition();
   const [checked, setChecked] = useState<ReadonlySet<number>>(
@@ -49,7 +52,7 @@ export function ShoppingListView({
       return next;
     },
   );
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'plain' | 'markdown' | null>(null);
 
   function toggle(ingredientId: number, isChecked: boolean): void {
     startTransition(async () => {
@@ -67,14 +70,14 @@ export function ShoppingListView({
     });
   }
 
-  async function copy(): Promise<void> {
+  async function copy(which: 'plain' | 'markdown'): Promise<void> {
     try {
-      await navigator.clipboard.writeText(copyText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(which === 'plain' ? copyText : markdownText);
+      setCopied(which);
+      setTimeout(() => setCopied(null), 2000);
     } catch {
-      // Clipboard access can be denied; the textarea fallback below stays usable.
-      setCopied(false);
+      // Clipboard access can be denied; the list itself stays readable regardless.
+      setCopied(null);
     }
   }
 
@@ -166,9 +169,24 @@ export function ShoppingListView({
         <p className="text-sm text-muted-foreground">
           Куплено {doneCount} з {buyLines.length}
         </p>
-        <Button type="button" variant="secondary" size="sm" onClick={() => void copy()}>
-          {copied ? 'Скопійовано' : 'Скопіювати як текст'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void copy('plain')}
+          >
+            {copied === 'plain' ? 'Скопійовано' : 'Як текст'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void copy('markdown')}
+          >
+            {copied === 'markdown' ? 'Скопійовано' : 'З посиланнями'}
+          </Button>
+        </div>
       </div>
 
       {buyLines.length === 0 ? (

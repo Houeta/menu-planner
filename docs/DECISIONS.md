@@ -325,6 +325,40 @@ unchecked rather than implying it worked.
 
 ---
 
+## 2026-08-05 — No ATB integration, and no hardcoded supermarket URL
+
+**Decision.** M6 ships `MarkdownRetailer` only. No ATB code. No supermarket URL is
+hardcoded anywhere; the search-link template is a constructor option defaulting to a
+plain web search.
+
+**Reason.** SPEC §11 required research first, with a written verdict, and only then
+code. The research (`docs/atb-research.md`) found:
+
+- ATB runs **its own** platform at `zakaz.atbmarket.com`, not zakaz.ua — so the
+  hypothesis SPEC §11 raised, that it might sit on a shared multi-retailer provider,
+  fails. There is no stable third-party interface to integrate against.
+- No public consumer API. The one documented ATB API is EDIN's **B2B supplier EDI**
+  (orders, invoices, despatch advice) — no cart, no catalogue, no retail prices.
+- `robots.txt` allows catalogue pages but disallows `/shop/cart*`, `/cabinet*`,
+  `/auth*`, `/sch*`, `*search*` — precisely what a basket builder needs.
+- The homepage and sitemap return **HTTP 403** to a non-browser client while
+  `robots.txt` returns 200. Bot protection is not a future risk, it is the current
+  state.
+
+The URL decision follows from the last point: because the site could not be fetched,
+the search-URL format could not be verified, and an unverified deeplink means links that
+quietly 404 while somebody is standing in a shop. Better to ship a link that works than
+one that looks specific.
+
+**Note on `robots.txt` and deeplinks.** `robots.txt` governs automated clients. A search
+link a person taps is not crawling, so shipping one breaks nothing. What is being
+declined is software that drives cart and auth endpoints.
+
+**Revisit when** ATB publishes a consumer API, or moves onto a platform that has one.
+The `Retailer` interface exists so that is a drop-in.
+
+---
+
 ## 2026-08-05 — One tick drives both schedulers; schedule is times, not cron
 
 **Decision.** All scheduling decisions happen in a single `runTick(now)`. The

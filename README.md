@@ -198,7 +198,7 @@ Never commit `.env`, the bot token, or the MCP and cron bearer tokens.
 | M3 | Design pass on the week grid and shopping list | done |
 | M4 | MCP server and the ingredient-naming skill | done |
 | M5 | Telegram bot: approval flow and reminders | done |
-| M6 | Retailer abstraction and the ATB research note | planned |
+| M6 | Retailer abstraction and the ATB research note | done |
 
 The generator is a greedy fill with a weighted random pick and a repair pass, not
 a solver. Its most valuable component after ratings is ingredient overlap: on the

@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { ShoppingListView } from '@/components/shopping-list-view';
 import { formatShoppingListAsText } from '@/domain/shopping';
 import { BASE_UNIT_LABELS, CATEGORY_LABELS } from '@/lib/labels';
+import { MarkdownRetailer, toShoppingItems } from '@/retailers';
 import { isServiceError } from '@/services/errors';
 import { getShoppingList } from '@/services/shopping';
 
@@ -35,6 +36,15 @@ export default async function ShoppingPage({ params }: { readonly params: PagePa
     unitLabel: (unit) => BASE_UNIT_LABELS[unit],
   });
 
+  /*
+   * The retailer view (SPEC §11): markdown with tickable boxes and a search link per
+   * item. Only the "buy" section crosses the retailer boundary — pantry staples are
+   * checked at home, not bought every week.
+   */
+  const retailerCart = await new MarkdownRetailer({
+    heading: `Список покупок — тиждень з ${Number(menu.weekStart.slice(8, 10))}-го`,
+  }).buildCart(toShoppingItems(list));
+
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 pb-24 sm:pb-6">
       <header className="flex flex-col gap-1">
@@ -52,6 +62,7 @@ export default async function ShoppingPage({ params }: { readonly params: PagePa
         list={list}
         checkedIngredientIds={[...checkedIngredientIds]}
         copyText={copyText}
+        markdownText={retailerCart.content}
       />
     </main>
   );
