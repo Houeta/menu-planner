@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
+import { DishImage } from '@/components/dish-image';
 import { KcalFigure } from '@/components/kcal-figure';
 import { MAX_RATING, MIN_RATING } from '@/domain/types';
 import { getCurrentUserOrFirst } from '@/lib/auth';
@@ -50,6 +51,9 @@ export default async function DishPage({ params }: { readonly params: PageParams
         <Link href="/dishes" className="text-sm text-muted-foreground hover:text-foreground">
           ← Страви
         </Link>
+        {/* Full width above the title: this is the page where someone decides
+            whether they want to cook it. */}
+        <DishImage src={dish.imageUrl} alt={dish.name} size="lg" className="mb-1" />
         <h1 className="font-display text-2xl font-bold tracking-tight">{dish.name}</h1>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">

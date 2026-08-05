@@ -36,7 +36,7 @@ function parseNotifyTime(value: FormDataEntryValue | null, field: string): strin
   return raw;
 }
 
-function parseKcalTarget(value: FormDataEntryValue | null): number | null {
+function parseKcal(value: FormDataEntryValue | null): number | null {
   const raw = String(value ?? '').trim();
   if (raw.length === 0) return null;
 
@@ -45,6 +45,30 @@ function parseKcalTarget(value: FormDataEntryValue | null): number | null {
     throw new InvalidInputError(`«${raw}» не схоже на кількість калорій`);
   }
   return parsed;
+}
+
+/**
+ * Reads one person's own daily band.
+ *
+ * An inverted band is rejected rather than quietly swapped: it means the person
+ * mistyped, and reinterpreting their numbers would plan a week against a target
+ * they never chose. Filling in only one side is fine — that reads as "about this
+ * much", and the domain closes the band (see `domain/kcal-targets.ts`).
+ */
+function parseKcalBand(formData: FormData): {
+  readonly dailyKcalMin: number | null;
+  readonly dailyKcalMax: number | null;
+} {
+  const min = parseKcal(formData.get('dailyKcalMin'));
+  const max = parseKcal(formData.get('dailyKcalMax'));
+
+  if (min !== null && max !== null && min > max) {
+    throw new InvalidInputError(
+      `Мінімум (${min}) не може бути більшим за максимум (${max})`,
+    );
+  }
+
+  return { dailyKcalMin: min, dailyKcalMax: max };
 }
 
 async function reportOutcome(
@@ -70,7 +94,7 @@ export async function updatePreferencesFormAction(formData: FormData): Promise<v
       notifyBreakfast: parseNotifyTime(formData.get('notifyBreakfast'), 'сніданок'),
       notifyLunch: parseNotifyTime(formData.get('notifyLunch'), 'обід'),
       notifyDinner: parseNotifyTime(formData.get('notifyDinner'), 'вечеря'),
-      dailyKcalTarget: parseKcalTarget(formData.get('dailyKcalTarget')),
+      ...parseKcalBand(formData),
     });
 
     revalidatePath(SETTINGS_PATH);

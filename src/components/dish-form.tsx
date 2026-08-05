@@ -3,7 +3,12 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
 
-import { createDishAction, type PickedIngredient } from '@/app/dishes/actions';
+import {
+  createDishAction,
+  uploadDishImageAction,
+  type PickedIngredient,
+} from '@/app/dishes/actions';
+import { DishImage } from '@/components/dish-image';
 import { IngredientPicker } from '@/components/ingredient-picker';
 import { KcalFigure } from '@/components/kcal-figure';
 import { Button } from '@/components/ui/button';
@@ -69,6 +74,10 @@ export function DishForm() {
   const [prepAheadHours, setPrepAheadHours] = useState('');
   const [batchFriendly, setBatchFriendly] = useState(false);
   const [recipeUrl, setRecipeUrl] = useState('');
+  // One field, two ways in: paste a link, or upload a photo and get a path back.
+  const [imageUrl, setImageUrl] = useState('');
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
   const [notes, setNotes] = useState('');
   const [kcalOverride, setKcalOverride] = useState('');
   const [rows, setRows] = useState<readonly IngredientRow[]>([emptyRow(0), emptyRow(1)]);
@@ -79,6 +88,30 @@ export function DishForm() {
   );
 
   const servings = Number(baseServings) > 0 ? Number(baseServings) : 1;
+
+  /**
+   * Uploads a chosen photo and adopts the path it is served from.
+   *
+   * Uploaded immediately rather than on submit, so the person sees the actual
+   * picture — and any rejection — while still on the form. The path lands in the
+   * same `imageUrl` field a pasted link would, which is why everything downstream
+   * needs to know about only one field.
+   */
+  async function uploadImage(file: File): Promise<void> {
+    setImageError(null);
+    setIsUploading(true);
+
+    const body = new FormData();
+    body.set('image', file);
+    const result = await uploadDishImageAction(body);
+
+    setIsUploading(false);
+    if (result.ok) {
+      setImageUrl(result.data.url);
+      return;
+    }
+    setImageError(result.error.message);
+  }
 
   /**
    * Live calorie preview, built as a synthetic dish so the real domain function
@@ -110,6 +143,7 @@ export function DishForm() {
       prepAheadHours: null,
       batchFriendly: false,
       recipeUrl: null,
+      imageUrl: null,
       notes: null,
       kcalOverride: parseAmount(kcalOverride),
       isArchived: false,
@@ -187,6 +221,7 @@ export function DishForm() {
         prepAheadHours: prepAheadHours.trim() === '' ? null : Number(prepAheadHours),
         batchFriendly,
         recipeUrl: recipeUrl.trim() === '' ? null : recipeUrl.trim(),
+        imageUrl: imageUrl.trim() === '' ? null : imageUrl.trim(),
         notes: notes.trim() === '' ? null : notes.trim(),
         kcalOverride: parseAmount(kcalOverride),
         ingredients: lines,
@@ -383,6 +418,79 @@ export function DishForm() {
         <Button type="button" variant="outline" size="sm" onClick={addRow} className="self-start">
           Додати інгредієнт
         </Button>
+      </section>
+
+      {/* Its own section rather than buried under "Додатково": the picture is what
+          the dish is recognised by everywhere it appears. */}
+      <section className="flex flex-col gap-3">
+        <h2 className="font-display text-sm font-medium">Фото страви</h2>
+
+        <div className="flex items-start gap-3">
+          {imageUrl.trim() === '' ? (
+            <div
+              aria-hidden="true"
+              className="flex size-20 shrink-0 items-center justify-center rounded-lg border border-dashed border-input text-xs text-muted-foreground"
+            >
+              нема фото
+            </div>
+          ) : (
+            <DishImage src={imageUrl.trim()} size="md" />
+          )}
+
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Label htmlFor="dish-image-url">Посилання на фото</Label>
+            <Input
+              id="dish-image-url"
+              value={imageUrl}
+              onChange={(event) => {
+                setImageUrl(event.target.value);
+                setImageError(null);
+              }}
+              inputMode="url"
+              placeholder="https://…"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Label
+                htmlFor="dish-image-file"
+                className="cursor-pointer rounded-md border border-input px-3 py-1.5 text-xs font-medium hover:bg-muted"
+              >
+                {isUploading ? 'Завантаження…' : 'Або вибрати файл'}
+              </Label>
+              <input
+                id="dish-image-file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                className="sr-only"
+                disabled={isUploading}
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  // Clear the input so re-picking the same file fires onChange again.
+                  event.target.value = '';
+                  if (file !== null) void uploadImage(file);
+                }}
+              />
+
+              {imageUrl.trim() !== '' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setImageUrl('');
+                    setImageError(null);
+                  }}
+                >
+                  Прибрати
+                </Button>
+              )}
+            </div>
+
+            {imageError !== null && (
+              <p className="text-xs text-destructive">{imageError}</p>
+            )}
+          </div>
+        </div>
       </section>
 
       <details className="rounded-lg border border-border p-3">

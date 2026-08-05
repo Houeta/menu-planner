@@ -116,16 +116,37 @@ export default async function SettingsPage({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 sm:max-w-56">
-                <Label htmlFor={`kcal-${user.id}`}>Ккал на день</Label>
-                <Input
-                  id={`kcal-${user.id}`}
-                  name="dailyKcalTarget"
-                  inputMode="numeric"
-                  defaultValue={user.dailyKcalTarget ?? ''}
-                  placeholder="не задано"
-                />
-              </div>
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-2 text-sm font-medium">
+                  Ккал на день — норма {user.name}
+                </legend>
+                <div className="grid gap-3 sm:max-w-80 sm:grid-cols-2">
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={`kcal-min-${user.id}`}>Мінімум</Label>
+                    <Input
+                      id={`kcal-min-${user.id}`}
+                      name="dailyKcalMin"
+                      inputMode="numeric"
+                      defaultValue={user.dailyKcalMin ?? ''}
+                      placeholder="не задано"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={`kcal-max-${user.id}`}>Максимум</Label>
+                    <Input
+                      id={`kcal-max-${user.id}`}
+                      name="dailyKcalMax"
+                      inputMode="numeric"
+                      defaultValue={user.dailyKcalMax ?? ''}
+                      placeholder="не задано"
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Це норма однієї людини. Обмеження на день для меню — сума норм усіх,
+                  бо готується на всіх з одної каструлі.
+                </p>
+              </fieldset>
 
               <p className="text-xs text-muted-foreground">
                 Порожнє поле часу означає, що нагадування вимкнене.

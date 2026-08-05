@@ -9,6 +9,7 @@ import { consumedServings } from '@/domain/generator/leftovers';
 import { computeDishKcal } from '@/domain/kcal';
 import { pickSlotReplacement } from '@/domain/generator/replace';
 import { slotKey, type GenerateResult, type PlannedSlot } from '@/domain/generator/types';
+import { scoreSlotCandidates, type SlotCandidate } from '@/domain/manual';
 import type {
   DishWithIngredients,
   GenerateParams,
@@ -197,7 +198,9 @@ export async function previewMenu(
  */
 export async function saveMenu(
   params: GenerateParams,
-  result: GenerateResult,
+  // Only the slots are persisted, so this accepts anything carrying them: a
+  // generated `GenerateResult`, or a week someone assembled by hand.
+  result: { readonly slots: readonly PlannedSlot[] },
 ): Promise<MenuWithTotals> {
   const db = await getDb();
 
@@ -258,6 +261,65 @@ export async function saveMenu(
   const saved = await getMenuById(menuId);
   if (saved === null) throw new Error('Menu vanished immediately after saving');
   return saved;
+}
+
+// --- Manual assembly (SPEC §7, item 1) -------------------------------------
+
+/**
+ * Scored candidates for one slot of a week being assembled by hand.
+ *
+ * The whole partial week is the context, so choosing a dish immediately changes
+ * what is recommended for every other slot — that is the point of showing the
+ * score: it steers towards a week that shares ingredients.
+ */
+export async function listSlotCandidates(
+  rawParams: unknown,
+  slots: readonly PlannedSlot[],
+  date: IsoDate,
+  mealType: MealType,
+): Promise<readonly SlotCandidate[]> {
+  const params = generateParamsSchema.parse(rawParams);
+  const context = await loadGenerationContext(params.weekStart);
+
+  return scoreSlotCandidates({
+    dishes: context.dishes,
+    slots,
+    ratings: context.ratings,
+    lastUsedByDishId: context.lastUsedByDishId,
+    date,
+    mealType,
+    weekdayMaxCookMin: params.weekdayMaxCookMin,
+    minDaysBetweenRepeats: params.minDaysBetweenRepeats,
+    weights: params.weights,
+  });
+}
+
+/**
+ * Persists a week the person assembled themselves.
+ *
+ * Deliberately does NOT re-run the generator or the leftovers pass: these are the
+ * choices someone made on purpose, and "improving" them on save would be the app
+ * overruling its user. Bento covering, when used, is already expressed in the slots.
+ *
+ * Every slot is stored locked, so a later regeneration of the same week cannot
+ * quietly replace a hand-picked dish.
+ */
+export async function saveManualMenu(
+  rawParams: unknown,
+  slots: readonly PlannedSlot[],
+): Promise<MenuWithTotals> {
+  const params = generateParamsSchema.parse(rawParams);
+  const dishIds = new Set((await listDishesForGenerator()).map((dish) => dish.id));
+
+  for (const slot of slots) {
+    if (slot.dishId !== null && !dishIds.has(slot.dishId)) {
+      throw dishNotFound(slot.dishId);
+    }
+  }
+
+  return saveMenu(params, {
+    slots: slots.map((slot) => ({ ...slot, isLocked: true })),
+  });
 }
 
 export async function generateAndSaveMenu(

@@ -15,6 +15,20 @@
       "when": 1785918040981,
       "tag": "0001_telegram_link_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1785926300862,
+      "tag": "0002_per_user_kcal_band_and_dish_image",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1785926317854,
+      "tag": "0003_drop_daily_kcal_target",
+      "breakpoints": true
     }
   ]
 }

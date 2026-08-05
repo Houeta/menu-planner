@@ -102,3 +102,47 @@ test('replacing one slot leaves the rest of the week alone', async ({ page }) =>
   const changed = afterNames.filter((name, index) => name !== slotNames[index]).length;
   expect(changed).toBeLessThan(slotNames.length);
 });
+
+test('bento mode turns a chosen dinner into the next day’s lunch', async ({ page }) => {
+  // Items 3 and 5: the rule is "cook double tonight, reheat tomorrow", so choosing
+  // ONE dinner must fill TWO slots — and the lunch must be locked, because editing
+  // it independently is exactly what the mode rules out.
+  await page.goto('/menu/new');
+
+  await page.getByRole('radio', { name: 'Вручну' }).click();
+  await page.locator('input[type="checkbox"]').first().check();
+
+  const days = page.locator('section >> ul > li.rounded-xl');
+  await expect(days).toHaveCount(7);
+
+  const monday = days.nth(0);
+  const tuesday = days.nth(1);
+
+  // Before anything is chosen, Tuesday's lunch already says where it will come from.
+  await expect(tuesday).toContainText('з вечері');
+  // ...and it offers no way to fill it by hand: only breakfast and dinner do.
+  await expect(tuesday.getByRole('button', { name: '+ вибрати' })).toHaveCount(2);
+  // Monday's lunch is the exception — nothing can derive it, so all three are open.
+  await expect(monday.getByRole('button', { name: '+ вибрати' })).toHaveCount(3);
+
+  await monday.getByRole('button', { name: '+ вибрати' }).last().click();
+  await expect(page.getByText('Рахую, що краще пасує…')).toBeHidden();
+
+  const picker = page.locator('div.border-primary\\/40');
+  const chosen = (await picker.locator('ul > li button span.font-medium').first().innerText()).trim();
+  await picker.locator('ul > li button').first().click();
+
+  // The same dish now appears twice: cooked on Monday, reheated on Tuesday.
+  await expect(monday).toContainText(chosen);
+  await expect(tuesday).toContainText(chosen);
+  await expect(tuesday).toContainText('розігріти');
+
+  // And the day's calorie bar has appeared for both.
+  await expect(tuesday).toContainText('ккал');
+
+  await page.getByRole('button', { name: 'Зберегти меню' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Меню на тиждень' })).toBeVisible();
+
+  // Saved, and the leftovers relationship survived the round trip.
+  await expect(page.locator('article').nth(1)).toContainText('залишки');
+});

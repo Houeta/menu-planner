@@ -7,6 +7,7 @@ import { runAction, type ActionResult } from '@/lib/action-result';
 import { createDishSchema } from '@/schemas/dish';
 import { createIngredientSchema } from '@/schemas/ingredient';
 import { rateDishByIdSchema } from '@/schemas/rating';
+import { storeDishImage } from '@/services/dish-images';
 import { createDish } from '@/services/dishes';
 import { InvalidInputError } from '@/services/errors';
 import { createIngredient, searchIngredients } from '@/services/ingredients';
@@ -139,6 +140,7 @@ export type DishFormPayload = {
   readonly prepAheadHours: number | null;
   readonly batchFriendly: boolean;
   readonly recipeUrl: string | null;
+  readonly imageUrl: string | null;
   readonly notes: string | null;
   readonly kcalOverride: number | null;
   readonly ingredients: readonly {
@@ -163,6 +165,28 @@ export async function createDishAction(
     revalidatePath('/');
 
     return { id: created.dish.id };
+  });
+}
+
+/**
+ * Stores an uploaded photo and returns the path to reference it by.
+ *
+ * Separate from `createDishAction` on purpose: the dish form posts JSON, and a file
+ * needs `FormData`. Uploading on selection also means the person sees the picture
+ * before committing the dish, and an abandoned form leaves at most one orphaned
+ * file rather than a half-saved dish.
+ */
+export async function uploadDishImageAction(
+  formData: FormData,
+): Promise<ActionResult<{ readonly url: string }>> {
+  return runAction(async () => {
+    const file = formData.get('image');
+    if (!(file instanceof File)) {
+      throw new InvalidInputError('Файл не отримано');
+    }
+
+    const stored = await storeDishImage(file);
+    return { url: stored.url };
   });
 }
 

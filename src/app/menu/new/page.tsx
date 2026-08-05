@@ -3,9 +3,11 @@ import Link from 'next/link';
 
 import { MenuGenerator } from '@/components/menu-generator';
 import { startOfWeek } from '@/domain/dates';
+import { personBandOf } from '@/domain/kcal-targets';
 import { today } from '@/lib/clock';
 import { listDishes } from '@/services/dishes';
 import { getMenuByWeek } from '@/services/menus';
+import { listUsers } from '@/services/users';
 
 export const metadata: Metadata = { title: 'Скласти меню' };
 
@@ -20,9 +22,10 @@ export const dynamic = 'force-dynamic';
 
 export default async function NewMenuPage() {
   const weekStart = startOfWeek(today());
-  const [dishes, existing] = await Promise.all([
+  const [dishes, existing, users] = await Promise.all([
     listDishes(),
     getMenuByWeek(weekStart),
+    listUsers(),
   ]);
 
   return (
@@ -43,6 +46,7 @@ export default async function NewMenuPage() {
         defaultWeekStart={weekStart}
         dishCount={dishes.length}
         hasExistingMenu={existing !== null}
+        people={users.map(personBandOf)}
       />
     </main>
   );
