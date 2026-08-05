@@ -13,6 +13,17 @@ const DEFAULT_DATABASE_URL = 'file:./data/menu-planner.db';
 export const AUTH_MODES = ['proxy', 'passphrase', 'dev'] as const;
 export const CRON_MODES = ['in-process', 'external'] as const;
 
+/**
+ * How Telegram updates reach the app.
+ *
+ * `polling` — the bot asks Telegram for updates. Works behind NAT with no public
+ * address and no secret, which is what a home deployment on a LAN actually is.
+ * `webhook` — Telegram posts to `APP_BASE_URL/api/telegram/webhook`. Needs a public
+ * HTTPS address, a registered webhook (`npm run bot:webhook`) and
+ * `TELEGRAM_WEBHOOK_SECRET`.
+ */
+export const TELEGRAM_MODES = ['polling', 'webhook'] as const;
+
 /** 'HH:MM', 24-hour. */
 const WALL_CLOCK_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -40,6 +51,12 @@ const envSchema = z.object({
   MCP_BEARER_TOKEN: z.string().optional(),
 
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+  /*
+   * Defaults to polling, because that is the mode that works where this app runs.
+   * A webhook needs a public HTTPS address; a home deployment on a LAN has none, and
+   * the previous webhook-only setup meant `/start` could never arrive at all.
+   */
+  TELEGRAM_MODE: z.enum(TELEGRAM_MODES).default('polling'),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
   REQUIRED_APPROVALS: z.coerce.number().int().min(1).max(2).default(2),
 

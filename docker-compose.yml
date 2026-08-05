@@ -41,6 +41,10 @@ services:
       DEV_USER: ${DEV_USER:-}
       MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      # `polling` by default: a home deployment has no public HTTPS address, so a
+      # webhook can never be delivered. Switch to `webhook` only behind a public
+      # reverse proxy, and register it with `npm run bot:webhook`.
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-polling}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       REQUIRED_APPROVALS: ${REQUIRED_APPROVALS:-2}
       CRON_MODE: ${CRON_MODE:-in-process}

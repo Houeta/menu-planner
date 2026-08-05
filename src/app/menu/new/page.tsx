@@ -29,7 +29,7 @@ export default async function NewMenuPage() {
   ]);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 pb-24 sm:pb-6">
+    <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 pb-24 sm:px-6 sm:pb-8 lg:px-10">
       <header className="flex flex-col gap-1">
         <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
           ← Тиждень

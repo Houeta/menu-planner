@@ -55,9 +55,11 @@ test('generate a menu, save it, and open the shopping list', async ({ page }) =>
 
   // Preview appears without saving anything.
   await expect(page.getByRole('heading', { name: /Прев/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/різних інгредієнтів/)).toBeVisible();
+  // The summary panel: the distinct-ingredient count is the number this screen is
+  // ultimately judged on, so its presence is what gets asserted.
+  await expect(page.getByText('інгредієнтів', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Зберегти' }).click();
+  await page.getByRole('button', { name: 'Зберегти меню' }).click();
 
   // Back on the week grid, with the plan rendered.
   await expect(page.getByRole('heading', { level: 1, name: 'Меню на тиждень' })).toBeVisible();
