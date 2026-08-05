@@ -1,0 +1,62 @@
+# Single-service home deployment (SPEC §1).
+#
+# `docker compose up` applies migrations in a dedicated one-shot container and
+# only then starts the app, so schema application stays an explicit, observable
+# step rather than something the web process does at boot.
+
+name: menu-planner
+
+services:
+  migrate:
+    build:
+      context: .
+      target: migrator
+    environment:
+      DATABASE_URL: file:/data/menu-planner.db
+    volumes:
+      - menu-planner-data:/data
+    restart: 'no'
+
+  app:
+    build:
+      context: .
+      target: runtime
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - '3000:3000'
+    environment:
+      DATABASE_URL: file:/data/menu-planner.db
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Kyiv}
+      # SPEC §10: behind a reverse proxy switch this to `proxy`.
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      AUTH_PROXY_HEADER: ${AUTH_PROXY_HEADER:-X-Forwarded-User}
+      AUTH_PASSPHRASE: ${AUTH_PASSPHRASE:-}
+      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:-}
+      DEV_USER: ${DEV_USER:-}
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      REQUIRED_APPROVALS: ${REQUIRED_APPROVALS:-2}
+      CRON_MODE: ${CRON_MODE:-in-process}
+      CRON_BEARER_TOKEN: ${CRON_BEARER_TOKEN:-}
+    volumes:
+      - menu-planner-data:/data
+    restart: unless-stopped
+
+  # One-shot: `docker compose run --rm seed`
+  seed:
+    build:
+      context: .
+      target: migrator
+    profiles: ['tools']
+    environment:
+      DATABASE_URL: file:/data/menu-planner.db
+    volumes:
+      - menu-planner-data:/data
+    command: ['npx', 'tsx', 'src/db/seed/run.ts']
+
+volumes:
+  menu-planner-data:

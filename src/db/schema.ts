@@ -1,0 +1,312 @@
+import { relations } from 'drizzle-orm';
+import {
+  index,
+  integer,
+  primaryKey,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
+
+import {
+  BASE_UNITS,
+  CATEGORIES,
+  MEAL_TYPES,
+  MENU_STATUSES,
+  UNITS,
+  type GenerateParams,
+  type MealType,
+} from '@/domain/types';
+
+/**
+ * Drizzle schema. Mirrors the canonical DDL in SPEC §3 exactly — column names,
+ * nullability and delete behaviour included.
+ *
+ * Conventions:
+ * - Booleans are SQLite INTEGER 0/1, exposed as `boolean` by Drizzle.
+ * - Dates are TEXT: 'YYYY-MM-DD' for calendar dates, ISO-8601 UTC for instants.
+ * - JSON columns are TEXT with a `$type` annotation so the domain type is the
+ *   single source of truth for their shape.
+ *
+ * Schema changes go through `npm run db:generate`; an applied migration is never
+ * edited (SPEC §14).
+ */
+
+// --- Ingredients -----------------------------------------------------------
+
+export const ingredients = sqliteTable(
+  'ingredients',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    canonicalName: text('canonical_name').notNull().unique(),
+    baseUnit: text('base_unit', { enum: BASE_UNITS }).notNull(),
+    densityGPerMl: real('density_g_per_ml'),
+    avgWeightG: real('avg_weight_g'),
+    /** NULL means UNKNOWN, never zero (SPEC §3). */
+    kcalPer100: real('kcal_per_100'),
+    category: text('category', { enum: CATEGORIES }).notNull(),
+    isPantryStaple: integer('is_pantry_staple', { mode: 'boolean' }).notNull().default(false),
+    shelfLifeDays: integer('shelf_life_days'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_ingredients_category').on(table.category)],
+);
+
+export const ingredientAliases = sqliteTable(
+  'ingredient_aliases',
+  {
+    ingredientId: integer('ingredient_id')
+      .notNull()
+      .references(() => ingredients.id, { onDelete: 'cascade' }),
+    alias: text('alias').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ingredientId, table.alias] }),
+    // Globally unique: one alias can only ever mean one ingredient.
+    uniqueIndex('idx_alias').on(table.alias),
+  ],
+);
+
+export const packSizes = sqliteTable(
+  'pack_sizes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    ingredientId: integer('ingredient_id')
+      .notNull()
+      .references(() => ingredients.id, { onDelete: 'cascade' }),
+    sizeInBaseUnit: real('size_in_base_unit').notNull(),
+    label: text('label').notNull(),
+    isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [index('idx_pack_sizes_ingredient').on(table.ingredientId)],
+);
+
+// --- Dishes ----------------------------------------------------------------
+
+export const dishes = sqliteTable(
+  'dishes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull().unique(),
+    /** JSON array, e.g. ["breakfast","dinner"]. */
+    mealTypes: text('meal_types', { mode: 'json' }).$type<MealType[]>().notNull(),
+    baseServings: integer('base_servings').notNull().default(2),
+    cookTimeMin: integer('cook_time_min').notNull(),
+    prepAheadHours: integer('prep_ahead_hours'),
+    batchFriendly: integer('batch_friendly', { mode: 'boolean' }).notNull().default(false),
+    recipeUrl: text('recipe_url'),
+    notes: text('notes'),
+    /** kcal per serving; wins over the computed value when set. */
+    kcalOverride: real('kcal_override'),
+    isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_dishes_archived').on(table.isArchived)],
+);
+
+export const dishIngredients = sqliteTable(
+  'dish_ingredients',
+  {
+    dishId: integer('dish_id')
+      .notNull()
+      .references(() => dishes.id, { onDelete: 'cascade' }),
+    // No cascade: an ingredient in use must be merged, never deleted (SPEC §3).
+    ingredientId: integer('ingredient_id')
+      .notNull()
+      .references(() => ingredients.id),
+    amount: real('amount').notNull(),
+    /** Any unit from SPEC §4; converted toward `ingredients.base_unit` on read. */
+    unit: text('unit', { enum: UNITS }).notNull(),
+    isOptional: integer('is_optional', { mode: 'boolean' }).notNull().default(false),
+    note: text('note'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.dishId, table.ingredientId] }),
+    index('idx_dish_ingredients_ingredient').on(table.ingredientId),
+  ],
+);
+
+// --- Users and ratings -----------------------------------------------------
+
+export const users = sqliteTable('users', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull().unique(),
+  telegramChatId: text('telegram_chat_id').unique(),
+  dailyKcalTarget: real('daily_kcal_target'),
+  /** 'HH:MM' in APP_TIMEZONE, or NULL to disable. */
+  notifyBreakfast: text('notify_breakfast'),
+  notifyLunch: text('notify_lunch'),
+  notifyDinner: text('notify_dinner'),
+});
+
+export const ratings = sqliteTable(
+  'ratings',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    dishId: integer('dish_id')
+      .notNull()
+      .references(() => dishes.id, { onDelete: 'cascade' }),
+    /** 1..5, enforced by the service layer. */
+    score: integer('score').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.dishId] }),
+    index('idx_ratings_dish').on(table.dishId),
+  ],
+);
+
+// --- Menus -----------------------------------------------------------------
+
+export const menus = sqliteTable('menus', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  /** Monday of the planned week, 'YYYY-MM-DD'. */
+  weekStart: text('week_start').notNull().unique(),
+  status: text('status', { enum: MENU_STATUSES }).notNull(),
+  /** JSON snapshot of the generation parameters, so a week can be repeated. */
+  params: text('params', { mode: 'json' }).$type<GenerateParams>().notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const menuSlots = sqliteTable(
+  'menu_slots',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    menuId: integer('menu_id')
+      .notNull()
+      .references(() => menus.id, { onDelete: 'cascade' }),
+    date: text('date').notNull(),
+    mealType: text('meal_type', { enum: MEAL_TYPES }).notNull(),
+    dishId: integer('dish_id').references(() => dishes.id),
+    servings: real('servings').notNull().default(2),
+    /**
+     * Leftovers marker: this meal is covered by the referenced slot. Nothing is
+     * cooked and no ingredients are added to the shopping list (SPEC §6).
+     * Self-referencing, so the column type must be annotated explicitly.
+     */
+    coveredBySlotId: integer('covered_by_slot_id').references((): AnySQLiteColumn => menuSlots.id),
+    isLocked: integer('is_locked', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex('idx_menu_slots_unique').on(table.menuId, table.date, table.mealType),
+    index('idx_menu_slots_menu').on(table.menuId),
+    index('idx_menu_slots_dish').on(table.dishId),
+  ],
+);
+
+export const menuApprovals = sqliteTable(
+  'menu_approvals',
+  {
+    menuId: integer('menu_id')
+      .notNull()
+      .references(() => menus.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => [primaryKey({ columns: [table.menuId, table.userId] })],
+);
+
+export const shoppingChecks = sqliteTable(
+  'shopping_checks',
+  {
+    menuId: integer('menu_id')
+      .notNull()
+      .references(() => menus.id, { onDelete: 'cascade' }),
+    ingredientId: integer('ingredient_id')
+      .notNull()
+      .references(() => ingredients.id, { onDelete: 'cascade' }),
+    isChecked: integer('is_checked', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [primaryKey({ columns: [table.menuId, table.ingredientId] })],
+);
+
+// --- Relations -------------------------------------------------------------
+// Declared so services can hydrate aggregates with `db.query.*.findMany({ with })`
+// instead of hand-written joins and manual row grouping.
+
+export const ingredientsRelations = relations(ingredients, ({ many }) => ({
+  aliases: many(ingredientAliases),
+  packSizes: many(packSizes),
+  dishIngredients: many(dishIngredients),
+}));
+
+export const ingredientAliasesRelations = relations(ingredientAliases, ({ one }) => ({
+  ingredient: one(ingredients, {
+    fields: [ingredientAliases.ingredientId],
+    references: [ingredients.id],
+  }),
+}));
+
+export const packSizesRelations = relations(packSizes, ({ one }) => ({
+  ingredient: one(ingredients, {
+    fields: [packSizes.ingredientId],
+    references: [ingredients.id],
+  }),
+}));
+
+export const dishesRelations = relations(dishes, ({ many }) => ({
+  ingredients: many(dishIngredients),
+  ratings: many(ratings),
+  slots: many(menuSlots),
+}));
+
+export const dishIngredientsRelations = relations(dishIngredients, ({ one }) => ({
+  dish: one(dishes, { fields: [dishIngredients.dishId], references: [dishes.id] }),
+  ingredient: one(ingredients, {
+    fields: [dishIngredients.ingredientId],
+    references: [ingredients.id],
+  }),
+}));
+
+export const usersRelations = relations(users, ({ many }) => ({
+  ratings: many(ratings),
+  approvals: many(menuApprovals),
+}));
+
+export const ratingsRelations = relations(ratings, ({ one }) => ({
+  user: one(users, { fields: [ratings.userId], references: [users.id] }),
+  dish: one(dishes, { fields: [ratings.dishId], references: [dishes.id] }),
+}));
+
+export const menusRelations = relations(menus, ({ many }) => ({
+  slots: many(menuSlots),
+  approvals: many(menuApprovals),
+  shoppingChecks: many(shoppingChecks),
+}));
+
+export const menuSlotsRelations = relations(menuSlots, ({ one }) => ({
+  menu: one(menus, { fields: [menuSlots.menuId], references: [menus.id] }),
+  dish: one(dishes, { fields: [menuSlots.dishId], references: [dishes.id] }),
+}));
+
+export const menuApprovalsRelations = relations(menuApprovals, ({ one }) => ({
+  menu: one(menus, { fields: [menuApprovals.menuId], references: [menus.id] }),
+  user: one(users, { fields: [menuApprovals.userId], references: [users.id] }),
+}));
+
+export const shoppingChecksRelations = relations(shoppingChecks, ({ one }) => ({
+  menu: one(menus, { fields: [shoppingChecks.menuId], references: [menus.id] }),
+  ingredient: one(ingredients, {
+    fields: [shoppingChecks.ingredientId],
+    references: [ingredients.id],
+  }),
+}));
+
+// --- Row types -------------------------------------------------------------
+
+export type IngredientRow = typeof ingredients.$inferSelect;
+export type NewIngredientRow = typeof ingredients.$inferInsert;
+export type IngredientAliasRow = typeof ingredientAliases.$inferSelect;
+export type PackSizeRow = typeof packSizes.$inferSelect;
+export type DishRow = typeof dishes.$inferSelect;
+export type NewDishRow = typeof dishes.$inferInsert;
+export type DishIngredientRow = typeof dishIngredients.$inferSelect;
+export type UserRow = typeof users.$inferSelect;
+export type RatingRow = typeof ratings.$inferSelect;
+export type MenuRow = typeof menus.$inferSelect;
+export type MenuSlotRow = typeof menuSlots.$inferSelect;
+export type ShoppingCheckRow = typeof shoppingChecks.$inferSelect;
