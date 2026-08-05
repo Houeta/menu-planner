@@ -61,9 +61,10 @@ test('generate a menu, save it, and open the shopping list', async ({ page }) =>
 
   // Back on the week grid, with the plan rendered.
   await expect(page.getByRole('heading', { level: 1, name: 'Меню на тиждень' })).toBeVisible();
-  // Level 2 and exact: the day heading also carries a "сьогодні" badge.
+  // The panel names the day in full — "Сьогодні · середа, 5 серпня" — so this
+  // anchors on the prefix. Still level 2: the week's day headings are level 3.
   await expect(
-    page.getByRole('heading', { level: 2, name: 'Сьогодні', exact: true }),
+    page.getByRole('heading', { level: 2, name: /^Сьогодні · / }),
   ).toBeVisible();
 
   await page.getByRole('link', { name: 'Список покупок' }).click();

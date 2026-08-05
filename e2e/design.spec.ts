@@ -337,6 +337,22 @@ test.describe('contrast', () => {
       expect(audit.failures).toEqual([]);
     });
 
+    /**
+     * The week matrix is `lg`-only, so the 375px project above never renders it.
+     * Without this the app's most colour-dense layout — seven columns of olive
+     * leftover cells and dashed empty ones — would ship unmeasured.
+     */
+    test(`text meets WCAG AA on the week matrix at 1280 — ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await page.goto('/');
+      await expect(page.getByRole('region', { name: 'Тиждень' })).toBeVisible();
+
+      const audit = await auditContrast(page);
+      expect(audit.examined).toBeGreaterThan(20);
+      expect(audit.failures).toEqual([]);
+    });
+
     test(`text meets WCAG AA on the shopping list — ${scheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto('/');

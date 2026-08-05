@@ -202,7 +202,6 @@ export function WeekGrid({
     );
   }
 
-  const leftoverSlots = slots.filter((slot) => slot.coveredBySlotId !== null).length;
 
   return (
     <section aria-label="Меню на тиждень" className="flex flex-col gap-3">
@@ -284,24 +283,6 @@ export function WeekGrid({
         );
       })}
 
-      {/* The design's legend. Worth the row: the olive surfaces mean something
-          specific, and a swatch says it once instead of every slot repeating it. */}
-      {leftoverSlots > 0 && (
-        <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
-          <span className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="size-2.5 rounded-[3px] bg-leftover-surface ring-1 ring-leftover/60"
-            />
-            залишки — тільки розігріти
-          </span>
-          <span>
-            {leftoverSlots}{' '}
-            {leftoverSlots === 1 ? 'прийом' : leftoverSlots < 5 ? 'прийоми' : 'прийомів'} їжі
-            без готування
-          </span>
-        </p>
-      )}
     </section>
   );
 }
