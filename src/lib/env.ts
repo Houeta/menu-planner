@@ -13,6 +13,9 @@ const DEFAULT_DATABASE_URL = 'file:./data/menu-planner.db';
 export const AUTH_MODES = ['proxy', 'passphrase', 'dev'] as const;
 export const CRON_MODES = ['in-process', 'external'] as const;
 
+/** 'HH:MM', 24-hour. */
+const WALL_CLOCK_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default(DEFAULT_DATABASE_URL),
 
@@ -33,8 +36,26 @@ const envSchema = z.object({
 
   CRON_MODE: z.enum(CRON_MODES).default('in-process'),
   CRON_BEARER_TOKEN: z.string().optional(),
-  CRON_WEEKLY_PLAN: z.string().min(1).default('0 18 * * 0'),
-  CRON_PREP_AHEAD: z.string().min(1).default('0 21 * * *'),
+
+  /*
+   * Times of day, not cron expressions.
+   *
+   * Every scheduling decision is made by one `runTick`, which both the in-process
+   * task and POST /api/cron/tick call — that is what stops the two trigger paths
+   * from drifting apart. The tick cannot evaluate a cron expression without
+   * reimplementing a parser, so the schedule is plain times and the in-process task
+   * simply fires every minute.
+   */
+  SCHEDULE_WEEKLY_PLAN_AT: z
+    .string()
+    .regex(WALL_CLOCK_PATTERN, 'Час має бути у форматі ГГ:ХХ')
+    .default('18:00'),
+  /** ISO weekday: Monday 1 … Sunday 7. */
+  SCHEDULE_WEEKLY_PLAN_WEEKDAY: z.coerce.number().int().min(1).max(7).default(7),
+  SCHEDULE_PREP_AHEAD_AT: z
+    .string()
+    .regex(WALL_CLOCK_PATTERN, 'Час має бути у форматі ГГ:ХХ')
+    .default('21:00'),
 });
 
 export type Env = z.infer<typeof envSchema>;

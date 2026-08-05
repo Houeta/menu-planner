@@ -2,7 +2,7 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db/client';
 import { DISH_WITH, hydrateDish } from '@/db/hydrate';
-import { menuSlots, menus } from '@/db/schema';
+import { menuApprovals, menuSlots, menus } from '@/db/schema';
 import { startOfWeek, type IsoDate } from '@/domain/dates';
 import { generateMenu } from '@/domain/generator';
 import { consumedServings } from '@/domain/generator/leftovers';
@@ -18,6 +18,7 @@ import type {
   MenuSlotWithDish,
 } from '@/domain/types';
 import { timestamp } from '@/lib/clock';
+import { getEnv } from '@/lib/env';
 import { generateParamsSchema } from '@/schemas/menu';
 import { listDishesForGenerator } from './dishes';
 import { InvalidInputError, dishNotFound } from './errors';
@@ -368,6 +369,96 @@ export async function setSlotLocked(
   await db.update(menuSlots).set({ isLocked }).where(eq(menuSlots.id, slot.id));
 
   return requireMenu(menuId);
+}
+
+// --- Approval flow (SPEC §9) ----------------------------------------------
+
+export type ApprovalState = {
+  readonly menu: MenuWithTotals;
+  /** User ids that have confirmed. */
+  readonly approvedBy: readonly number[];
+  readonly required: number;
+  readonly isApproved: boolean;
+};
+
+export async function listMenuApprovals(menuId: number): Promise<readonly number[]> {
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(menuApprovals)
+    .where(eq(menuApprovals.menuId, menuId));
+
+  return rows.map((row) => row.userId);
+}
+
+function requiredApprovals(): number {
+  return getEnv().REQUIRED_APPROVALS;
+}
+
+/**
+ * Records one person's confirmation and promotes the menu when enough have arrived.
+ *
+ * Idempotent: an inline keyboard stays on screen, so pressing the button twice is the
+ * normal case rather than an error.
+ */
+export async function approveMenu(menuId: number, userId: number): Promise<ApprovalState> {
+  await requireMenu(menuId);
+  const db = await getDb();
+
+  await db.insert(menuApprovals).values({ menuId, userId }).onConflictDoNothing();
+
+  const approvedBy = await listMenuApprovals(menuId);
+  const required = requiredApprovals();
+  const isApproved = approvedBy.length >= required;
+
+  if (isApproved) {
+    // Guarded so this only ever moves draft -> approved; an archived menu is left be.
+    await db
+      .update(menus)
+      .set({ status: 'approved' })
+      .where(and(eq(menus.id, menuId), eq(menus.status, 'draft')));
+  }
+
+  return { menu: await requireMenu(menuId), approvedBy, required, isApproved };
+}
+
+/** Withdraws a confirmation, returning the menu to draft if it had been approved. */
+export async function revokeApproval(menuId: number, userId: number): Promise<ApprovalState> {
+  await requireMenu(menuId);
+  const db = await getDb();
+
+  await db
+    .delete(menuApprovals)
+    .where(and(eq(menuApprovals.menuId, menuId), eq(menuApprovals.userId, userId)));
+
+  const approvedBy = await listMenuApprovals(menuId);
+  const required = requiredApprovals();
+
+  if (approvedBy.length < required) {
+    await db
+      .update(menus)
+      .set({ status: 'draft' })
+      .where(and(eq(menus.id, menuId), eq(menus.status, 'approved')));
+  }
+
+  return {
+    menu: await requireMenu(menuId),
+    approvedBy,
+    required,
+    isApproved: approvedBy.length >= required,
+  };
+}
+
+export async function getApprovalState(menuId: number): Promise<ApprovalState> {
+  const approvedBy = await listMenuApprovals(menuId);
+  const required = requiredApprovals();
+
+  return {
+    menu: await requireMenu(menuId),
+    approvedBy,
+    required,
+    isApproved: approvedBy.length >= required,
+  };
 }
 
 /** Clears every leftovers link in a menu; used when the plan is edited heavily. */

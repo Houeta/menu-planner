@@ -138,6 +138,46 @@ a hint, so a model corrects itself in one turn instead of adding a second tomato
 Those rules live in `src/services/`, never in a tool description — a dish added over
 MCP passes exactly the same validation as one added in the browser.
 
+## Telegram bot
+
+Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`, then register the webhook:
+
+```bash
+curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d "url=<APP_BASE_URL>/api/telegram/webhook" \
+  -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+```
+
+Take a one-time code from `/settings` and send the bot `/start <code>` to bind a chat.
+Commands: `/today`, `/menu`, `/shopping`, `/rate`.
+
+The point of the bot is that the week gets **approved** from the chat. On the configured
+evening it generates next week as a draft, sends it to both people with
+`✅ Підходить · 🔄 Інший варіант · ✏️ Замінити страву`, and once
+`REQUIRED_APPROVALS` confirmations arrive it marks the menu approved and sends the
+shopping-list link. If confirmations are still missing the next day, it nudges once.
+
+Meal reminders follow each person's own times from `/settings`. A meal covered by
+leftovers says so — reheat, nothing to cook. The evening before, anything with
+`prep_ahead_hours` gets a "soak it now" reminder, which is the detail that breaks a plan
+more often than any other.
+
+### Scheduling
+
+Every decision is made by one tick, driven either way:
+
+- `CRON_MODE=in-process` — `node-cron` fires every minute inside the app
+- `CRON_MODE=external` — something POSTs `/api/cron/tick` every minute with
+  `CRON_BEARER_TOKEN`; more robust across restarts, since a down process misses its own
+  timers silently
+
+Both call the same code, so they cannot drift apart. That is also why the schedule is
+expressed as times of day (`SCHEDULE_WEEKLY_PLAN_AT=18:00`) rather than cron
+expressions — the tick evaluates it, and it should not need a cron parser to do so.
+
+Reminder timing compares `HH:MM` strings already converted to `APP_TIMEZONE`, never
+date arithmetic, so daylight-saving transitions cannot shift a reminder.
+
 ## Configuration
 
 Every setting is an environment variable; see [`.env.example`](.env.example) for
@@ -157,7 +197,7 @@ Never commit `.env`, the bot token, or the MCP and cron bearer tokens.
 | M2 | Menu generator and shopping list | done |
 | M3 | Design pass on the week grid and shopping list | done |
 | M4 | MCP server and the ingredient-naming skill | done |
-| M5 | Telegram bot: approval flow and reminders | planned |
+| M5 | Telegram bot: approval flow and reminders | done |
 | M6 | Retailer abstraction and the ATB research note | planned |
 
 The generator is a greedy fill with a weighted random pick and a repair pass, not

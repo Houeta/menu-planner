@@ -325,6 +325,56 @@ unchecked rather than implying it worked.
 
 ---
 
+## 2026-08-05 — One tick drives both schedulers; schedule is times, not cron
+
+**Decision.** All scheduling decisions happen in a single `runTick(now)`. The
+in-process `node-cron` task runs `* * * * *` and calls it; `POST /api/cron/tick` calls
+the same function. `CRON_WEEKLY_PLAN` and `CRON_PREP_AHEAD` are replaced by
+`SCHEDULE_WEEKLY_PLAN_AT`, `SCHEDULE_WEEKLY_PLAN_WEEKDAY` and
+`SCHEDULE_PREP_AHEAD_AT`.
+
+**Reason.** SPEC §9 asks for both an in-process scheduler and an external one behind an
+env flag. Expressing the schedule twice — once in cron expressions for node-cron, once
+in code for the tick endpoint — guarantees they eventually disagree. Expressing it once
+means the tick has to evaluate it, and a tick cannot evaluate a cron expression without
+reimplementing a parser. Times of day it is.
+
+**Consequence.** The in-process task fires every minute and usually decides there is
+nothing to do, which costs nothing at this scale.
+
+---
+
+## 2026-08-05 — Reminder timing is string comparison, never date arithmetic
+
+**Decision.** `domain/reminders.ts` compares `'HH:MM'` strings that the caller has
+already converted to `Europe/Kyiv`. It never constructs a `Date`.
+
+**Reason.** This is where a timezone bug would live, and SPEC §9 requires correct
+daylight-saving behaviour. On the last Sunday in March the Kyiv clock jumps from 03:00
+to 04:00; a reminder set for 08:30 still fires when the wall clock reads 08:30 because
+there is no offset in the calculation to get wrong. Converting an instant to a zoned
+wall clock is `src/lib/clock.ts`'s job, and it uses `Intl`, which knows the transition
+dates. A test asserts the behaviour is identical either side of 2026-03-29.
+
+**Trade-off.** Matching is exact to the minute, so a restart inside the same minute
+could repeat a reminder. Accepted: the alternative is a delivery log, which is more
+state than a two-person app warrants. A late tick misses rather than duplicates, which
+is the better failure for a dinner reminder.
+
+---
+
+## 2026-08-05 — The 24-hour nudge carries no state
+
+**Decision.** The approval reminder fires on the day after the plan, at the same time,
+if next week's menu is still `draft`.
+
+**Reason.** SPEC §9 asks for one reminder if both confirmations have not arrived within
+24 hours. A `nudged_at` column would need writing, reading and keeping in sync with a
+menu that can be regenerated underneath it. The derived rule has the same effect with
+nothing to drift.
+
+---
+
 ## 2026-08-05 — MCP uses the web-standard transport, statelessly
 
 **Decision.** `WebStandardStreamableHTTPServerTransport` with `sessionIdGenerator`

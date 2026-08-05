@@ -13,7 +13,9 @@ import { cn } from '@/lib/utils';
 const LINKS = [
   { href: '/', label: 'Тиждень' },
   { href: '/dishes', label: 'Страви' },
-  { href: '/ingredients', label: 'Інгредієнти' },
+  // Shortened from "Інгредієнти" so four items fit a 375px viewport.
+  { href: '/ingredients', label: 'Продукти' },
+  { href: '/settings', label: 'Ще' },
 ] as const;
 
 export function SiteNav({ className }: { readonly className?: string }) {
@@ -32,9 +34,10 @@ export function SiteNav({ className }: { readonly className?: string }) {
             <Link
               href={link.href}
               className={cn(
-                'flex h-14 items-center justify-center px-4 text-sm font-medium',
+                // Four items have to fit 375px, so the label shrinks on mobile.
+                'flex h-14 items-center justify-center px-2 text-xs font-medium',
                 'text-muted-foreground transition-colors hover:text-foreground',
-                'sm:h-12',
+                'sm:h-12 sm:px-4 sm:text-sm',
               )}
             >
               {link.label}

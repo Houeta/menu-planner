@@ -139,6 +139,16 @@ export const users = sqliteTable('users', {
   notifyBreakfast: text('notify_breakfast'),
   notifyLunch: text('notify_lunch'),
   notifyDinner: text('notify_dinner'),
+  /**
+   * One-time code issued by /settings and redeemed by `/start <code>` (SPEC §9).
+   *
+   * Binding a chat grants that chat this user's identity — ratings and menu
+   * approvals are attributed to it — so the code is single-use and short-lived,
+   * and is cleared the moment it is redeemed.
+   */
+  telegramLinkCode: text('telegram_link_code').unique(),
+  /** ISO-8601 UTC instant after which the code is refused. */
+  telegramLinkCodeExpiresAt: text('telegram_link_code_expires_at'),
 });
 
 export const ratings = sqliteTable(
