@@ -325,6 +325,73 @@ unchecked rather than implying it worked.
 
 ---
 
+## 2026-08-05 — MCP uses the web-standard transport, statelessly
+
+**Decision.** `WebStandardStreamableHTTPServerTransport` with `sessionIdGenerator`
+omitted and `enableJsonResponse: true`; a fresh `McpServer` and transport per
+request.
+
+**Reason.** The web-standard transport takes a `Request` and returns a `Response`,
+which is exactly the shape of a Next route handler. The Node-oriented
+`StreamableHTTPServerTransport` would need an `IncomingMessage`/`ServerResponse`
+adapter the App Router does not provide.
+
+Stateless because sessions buy resumable streams, which a tool-only server for two
+people does not need, and would add state to something that currently has none.
+Verified that `tools/list` works on a fresh per-request server, so the SDK does not
+require an `initialize` handshake to be replayed.
+
+`enableJsonResponse` is what makes it safe to tear the server down as soon as
+`handleRequest` resolves — with an SSE stream still open, closing would truncate the
+response.
+
+---
+
+## 2026-08-05 — `parse_recipe` is deliberately not implemented
+
+**Decision.** Skip the optional `parse_recipe(url)` tool from SPEC §8.
+
+**Reason.** It would have the server fetch an arbitrary URL — a server-side request
+forgery surface added to an application that otherwise makes no outbound requests at
+all. And it buys nothing here: the client calling these tools can already read the
+page itself and then call `create_dish`. The M4 acceptance criterion ("read the skill
+and add a dish from this recipe") is satisfied without it, as the passing tests show.
+
+**Revisit if** a caller ever needs recipe extraction without its own web access. It
+must still return a structure for confirmation and never write, per SPEC §8.
+
+---
+
+## 2026-08-05 — `duplicate_ingredient` carries suggestions
+
+**Decision.** `DuplicateIngredientError` gained an optional `suggestions` list, and
+`createIngredient` computes fuzzy candidates before the exact-match check.
+
+**Reason.** SPEC §13 M4 requires that creating `томати` when `помідори свіжі` exists
+returns SUGGESTIONS. In the seeded catalogue `томати` is an alias, so it lands on the
+exact-duplicate path rather than the fuzzy one — and that path should still hand back
+candidates rather than only reporting "taken". A caller can now recover from either
+refusal the same way.
+
+---
+
+## 2026-08-05 — `e2e:prepare` pins its own DATABASE_URL
+
+**Decision.** The script sets `DATABASE_URL=file:./data/e2e.db` for its own migrate
+and seed steps instead of inheriting it.
+
+**Reason.** A bug found by running it standalone: it relied on Playwright's
+`webServer.env` to point at the throwaway database, so invoking
+`npm run e2e:prepare` directly migrated and seeded the DEV database. It was only
+harmless because seeding is idempotent. A script whose whole purpose is destroying a
+database must not be able to pick the wrong one.
+
+It also now deletes every `data/e2e*` entry rather than four fixed filenames, because
+stray `e2e 2.db` … `e2e 6.db` copies accumulated during rapid test iteration. The
+`e2e` prefix cannot match `menu-planner.db`.
+
+---
+
 ## 2026-08-05 — Dark mode follows the OS; the class variant is gone
 
 **Decision.** `@custom-variant dark (@media (prefers-color-scheme: dark))`, with the

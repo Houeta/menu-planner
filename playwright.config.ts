@@ -49,6 +49,9 @@ export default defineConfig({
       PORT: String(PORT),
       DATABASE_URL: 'file:./data/e2e.db',
       AUTH_MODE: 'dev',
+      // Test-only literal so e2e/mcp.spec.ts can authenticate. The real token
+      // lives in .env, which is never committed.
+      MCP_BEARER_TOKEN: 'e2e-mcp-token',
     },
   },
 });

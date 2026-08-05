@@ -114,6 +114,15 @@ export class DuplicateIngredientError extends ServiceError {
     readonly input: string,
     readonly existingName: string,
     readonly existingId: number,
+    /**
+     * Candidates worth offering alongside the exact hit.
+     *
+     * SPEC §13 M4 requires that creating `томати` when `помідори свіжі` exists
+     * returns SUGGESTIONS. In the seeded catalogue `томати` is an alias, so it
+     * lands on this exact-duplicate path rather than the fuzzy one — and this path
+     * should still hand back candidates instead of only saying "taken".
+     */
+    readonly suggestions: readonly IngredientSuggestion[] = [],
   ) {
     super(`Інгредієнт «${input}» вже існує як «${existingName}»`);
   }
@@ -124,6 +133,8 @@ export class DuplicateIngredientError extends ServiceError {
       message: this.message,
       input: this.input,
       existing: { id: this.existingId, name: this.existingName },
+      suggestions: this.suggestions,
+      hint: 'Використайте наявний інгредієнт або додайте аліас через add_ingredient_alias',
     };
   }
 }

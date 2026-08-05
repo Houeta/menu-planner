@@ -285,9 +285,18 @@ export async function createIngredient(
 
   assertDistinctNames([input.canonicalName, ...input.aliases]);
 
+  // Computed before the exact check so a refusal on either path can offer
+  // candidates rather than a bare "already taken".
+  const similar = matchIngredientName(input.canonicalName, index);
+
   const exact = findExactName(input.canonicalName, index);
   if (exact !== null) {
-    throw new DuplicateIngredientError(input.canonicalName, exact.canonicalName, exact.id);
+    throw new DuplicateIngredientError(
+      input.canonicalName,
+      exact.canonicalName,
+      exact.id,
+      toSuggestions(similar),
+    );
   }
 
   for (const alias of input.aliases) {
@@ -296,11 +305,8 @@ export async function createIngredient(
   }
 
   // SPEC §8: a near-duplicate needs an explicit confirmation, not a silent insert.
-  if (!input.confirmNew) {
-    const similar = matchIngredientName(input.canonicalName, index);
-    if (similar.length > 0) {
-      throw new SimilarIngredientExistsError(input.canonicalName, toSuggestions(similar));
-    }
+  if (!input.confirmNew && similar.length > 0) {
+    throw new SimilarIngredientExistsError(input.canonicalName, toSuggestions(similar));
   }
 
   const id = await db.transaction(async (tx) => {

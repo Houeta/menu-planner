@@ -14,7 +14,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "e2e:prepare": "node -e \"for (const s of ['','-journal','-wal','-shm']) require('node:fs').rmSync('data/e2e.db'+s,{force:true})\" && tsx src/db/migrate.ts && tsx src/db/seed/run.ts",
+    "e2e:prepare": "node -e \"const fs=require('node:fs');if(fs.existsSync('data'))for(const f of fs.readdirSync('data').filter(n=>n.startsWith('e2e')))fs.rmSync('data/'+f,{force:true})\" && DATABASE_URL=file:./data/e2e.db tsx src/db/migrate.ts && DATABASE_URL=file:./data/e2e.db tsx src/db/seed/run.ts",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",

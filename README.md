@@ -110,6 +110,34 @@ Per-serving kcal is derived from ingredients, never stored (the one exception is
 substituted with zero — a silent zero would let the generator build a week that
 only looks within budget.
 
+## MCP server
+
+The catalogue can be managed by Claude over MCP. Set `MCP_BEARER_TOKEN` in `.env`
+(`openssl rand -hex 32`), then point a client at `POST /api/mcp` with
+`Authorization: Bearer <token>`. Streamable HTTP, stateless.
+
+Fourteen tools cover ingredients, dishes, ratings, menus and the shopping list. They
+take **names**, not ids — a model writes `Борщ`, not `dish_id: 7`.
+
+Point Claude at [`skills/menu-planner/SKILL.md`](skills/menu-planner/SKILL.md) first.
+It carries the conventions the server cannot enforce: how to name Ukrainian
+ingredients, which `base_unit` to choose, where calorie figures come from, and the
+order of calls when adding a dish.
+
+The important property is what happens when a call is wrong. Trying to create
+`томати` when `помідори свіжі` already exists is refused with scored suggestions and
+a hint, so a model corrects itself in one turn instead of adding a second tomato:
+
+```json
+{ "error": "duplicate_ingredient",
+  "existing": { "id": 6, "name": "помідори свіжі" },
+  "suggestions": [{ "name": "помідори свіжі", "confidence": 1 }],
+  "hint": "Використайте наявний інгредієнт або додайте аліас через add_ingredient_alias" }
+```
+
+Those rules live in `src/services/`, never in a tool description — a dish added over
+MCP passes exactly the same validation as one added in the browser.
+
 ## Configuration
 
 Every setting is an environment variable; see [`.env.example`](.env.example) for
@@ -128,7 +156,7 @@ Never commit `.env`, the bot token, or the MCP and cron bearer tokens.
 | M1 | Catalogue: ingredients and dishes, fuzzy autocomplete, seed data | done |
 | M2 | Menu generator and shopping list | done |
 | M3 | Design pass on the week grid and shopping list | done |
-| M4 | MCP server and the ingredient-naming skill | planned |
+| M4 | MCP server and the ingredient-naming skill | done |
 | M5 | Telegram bot: approval flow and reminders | planned |
 | M6 | Retailer abstraction and the ATB research note | planned |
 
