@@ -56,7 +56,7 @@ The SQLite file lives on the `menu-planner-data` volume at
 | `npm run build` / `start` | Production build and server |
 | `npm test` | Vitest domain suite |
 | `npm run test:coverage` | Domain coverage report |
-| `npm run test:e2e` | Playwright smoke run |
+| `npm run test:e2e` | Playwright smoke run (resets `data/e2e.db` first) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run db:generate` | Generate a migration from `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations |
@@ -110,6 +110,74 @@ Per-serving kcal is derived from ingredients, never stored (the one exception is
 substituted with zero — a silent zero would let the generator build a week that
 only looks within budget.
 
+## MCP server
+
+The catalogue can be managed by Claude over MCP. Set `MCP_BEARER_TOKEN` in `.env`
+(`openssl rand -hex 32`), then point a client at `POST /api/mcp` with
+`Authorization: Bearer <token>`. Streamable HTTP, stateless.
+
+Fourteen tools cover ingredients, dishes, ratings, menus and the shopping list. They
+take **names**, not ids — a model writes `Борщ`, not `dish_id: 7`.
+
+Point Claude at [`skills/menu-planner/SKILL.md`](skills/menu-planner/SKILL.md) first.
+It carries the conventions the server cannot enforce: how to name Ukrainian
+ingredients, which `base_unit` to choose, where calorie figures come from, and the
+order of calls when adding a dish.
+
+The important property is what happens when a call is wrong. Trying to create
+`томати` when `помідори свіжі` already exists is refused with scored suggestions and
+a hint, so a model corrects itself in one turn instead of adding a second tomato:
+
+```json
+{ "error": "duplicate_ingredient",
+  "existing": { "id": 6, "name": "помідори свіжі" },
+  "suggestions": [{ "name": "помідори свіжі", "confidence": 1 }],
+  "hint": "Використайте наявний інгредієнт або додайте аліас через add_ingredient_alias" }
+```
+
+Those rules live in `src/services/`, never in a tool description — a dish added over
+MCP passes exactly the same validation as one added in the browser.
+
+## Telegram bot
+
+Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`, then register the webhook:
+
+```bash
+curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d "url=<APP_BASE_URL>/api/telegram/webhook" \
+  -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+```
+
+Take a one-time code from `/settings` and send the bot `/start <code>` to bind a chat.
+Commands: `/today`, `/menu`, `/shopping`, `/rate`.
+
+The point of the bot is that the week gets **approved** from the chat. On the configured
+evening it generates next week as a draft, sends it to both people with
+`✅ Підходить · 🔄 Інший варіант · ✏️ Замінити страву`, and once
+`REQUIRED_APPROVALS` confirmations arrive it marks the menu approved and sends the
+shopping-list link. If confirmations are still missing the next day, it nudges once.
+
+Meal reminders follow each person's own times from `/settings`. A meal covered by
+leftovers says so — reheat, nothing to cook. The evening before, anything with
+`prep_ahead_hours` gets a "soak it now" reminder, which is the detail that breaks a plan
+more often than any other.
+
+### Scheduling
+
+Every decision is made by one tick, driven either way:
+
+- `CRON_MODE=in-process` — `node-cron` fires every minute inside the app
+- `CRON_MODE=external` — something POSTs `/api/cron/tick` every minute with
+  `CRON_BEARER_TOKEN`; more robust across restarts, since a down process misses its own
+  timers silently
+
+Both call the same code, so they cannot drift apart. That is also why the schedule is
+expressed as times of day (`SCHEDULE_WEEKLY_PLAN_AT=18:00`) rather than cron
+expressions — the tick evaluates it, and it should not need a cron parser to do so.
+
+Reminder timing compares `HH:MM` strings already converted to `APP_TIMEZONE`, never
+date arithmetic, so daylight-saving transitions cannot shift a reminder.
+
 ## Configuration
 
 Every setting is an environment variable; see [`.env.example`](.env.example) for
@@ -122,12 +190,23 @@ Never commit `.env`, the bot token, or the MCP and cron bearer tokens.
 
 ## Milestones
 
-| Milestone | Scope |
-| --- | --- |
-| M0 | Scaffold: schema, migrations, Docker, tooling |
-| M1 | Catalogue: ingredients and dishes, fuzzy autocomplete, seed data |
-| M2 | Menu generator and shopping list |
-| M3 | Design pass on the week grid and shopping list |
-| M4 | MCP server and the ingredient-naming skill |
-| M5 | Telegram bot: approval flow and reminders |
-| M6 | Retailer abstraction and the ATB research note |
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| M0 | Scaffold: schema, migrations, Docker, tooling | done |
+| M1 | Catalogue: ingredients and dishes, fuzzy autocomplete, seed data | done |
+| M2 | Menu generator and shopping list | done |
+| M3 | Design pass on the week grid and shopping list | done |
+| M4 | MCP server and the ingredient-naming skill | done |
+| M5 | Telegram bot: approval flow and reminders | done |
+| M6 | Retailer abstraction and the ATB research note | done |
+
+The generator is a greedy fill with a weighted random pick and a repair pass, not
+a solver. Its most valuable component after ratings is ingredient overlap: on the
+seed catalogue, enabling it cuts the number of distinct ingredients in a week from
+37.6 to 32.4 — a shorter shopping list and less waste, measured over 60 seeds.
+
+Leftovers are treated as a first-class outcome rather than a nicety. Cooking one
+pot of soup on Monday for six servings and covering Tuesday and Wednesday lunch
+saves more real kitchen time than everything else in the application combined, so
+those slots get their own visual treatment and never appear on the shopping list
+twice.

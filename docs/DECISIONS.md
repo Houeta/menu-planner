@@ -191,6 +191,339 @@ mean either dropping the amount or inventing a weight.
 
 ---
 
+## 2026-08-04 — Service tests use a real SQLite file, never `:memory:`
+
+**Decision.** `src/services/catalogue.test.ts` writes to
+`data/test-catalogue-<pid>.db` and deletes it afterwards.
+
+**Reason.** `@libsql/client` opens a SEPARATE connection for `transaction()`, and
+an in-memory SQLite database belongs to exactly one connection. With
+`DATABASE_URL=':memory:'` the migration and the first few queries share one
+connection, then the first service call that opens a transaction — which is every
+`createIngredient` and `createDish` — lands in a brand-new empty database, and
+every subsequent query fails with "no such table". The symptom is confusing
+because it appears one test late.
+
+Production is unaffected: it always uses a file. But the test has to use a file
+too, which is also more faithful to how the code actually runs.
+
+**Consequence.** Tests are named per process id so parallel vitest workers cannot
+collide on the same file.
+
+---
+
+## 2026-08-04 — Row assembly, not row mapping
+
+**Decision.** `src/db/hydrate.ts` contains assembly helpers (flatten alias rows,
+nest ingredient rows inside a dish) but no row-to-entity mapper.
+
+**Reason.** Drizzle already returns booleans as booleans and JSON columns as typed
+arrays, so `IngredientRow` is structurally `Ingredient` and a mapper would be an
+identity function — exactly the speculative layer YAGNI warns about. TypeScript
+verifies the structural compatibility at the assembly site, so if a row and its
+entity ever diverge the compiler flags it and a real conversion gets written then.
+
+---
+
+## 2026-08-04 — Ingredient merge sums colliding recipe lines
+
+**Decision.** When both the source and target ingredient appear in the same dish,
+`mergeIngredients` sums the two amounts into one line rather than failing.
+Differing units are converted to the ingredient's base unit first; if either side
+cannot be converted, the whole merge is refused and names the offending dish.
+
+**Reason.** `dish_ingredients` is keyed on `(dish_id, ingredient_id)`, so naively
+repointing the source line is a primary-key violation. This is not an edge case:
+it is what happens whenever someone has recorded both `помідори` and `томати` in
+one recipe, which is precisely the mess merge exists to clean up.
+
+Collision analysis runs BEFORE the transaction opens, so a refusal produces a
+message naming the dish instead of a raw SQLite constraint error.
+
+**Also refused:** merging ingredients whose `base_unit` differs. Recipe lines keep
+the unit the user typed, so repointing them at a millilitre-based ingredient would
+silently reinterpret every gram already recorded.
+
+---
+
+## 2026-08-04 — `/menu/new` is never prerendered
+
+**Decision.** `export const dynamic = 'force-dynamic'` on `src/app/menu/new/page.tsx`.
+
+**Reason.** The page reads the catalogue size and whether the week already has a
+menu, and it takes no route params — so Next statically prerendered it. That has
+two consequences, both bad: the production build starts requiring a populated
+database, and the deployed page shows whatever dish count existed when the build
+ran. The E2E run surfaced it as a build failure against a fresh database, which is
+the friendlier way to find out.
+
+**General rule for this project:** any page that reads the database must be
+dynamic. Static prerendering is only correct for pages like `/dishes/new`, which
+renders a client form and touches nothing.
+
+---
+
+## 2026-08-04 — E2E deletes and reseeds its own database
+
+**Decision.** `npm run e2e:prepare` removes `data/e2e.db`, migrates and seeds it;
+the Playwright `webServer` runs it before building.
+
+**Reason.** The smoke flow creates a dish by name. Against a persisted database the
+second run trips the duplicate-name guard and fails for a reason unrelated to what
+is being tested. A fresh database per run makes the suite deterministic, and the
+dev database is never involved.
+
+---
+
+## 2026-08-04 — Form state uses functional updates
+
+**Decision.** Every `setState` in `dish-form.tsx` takes the updater form.
+
+**Reason.** Not style — a bug. Choosing an autocomplete suggestion fires `onPick`
+and `onRawNameChange` back to back inside one event handler. With
+`setRows(rows.map(...))` both calls read the same stale snapshot, so the second
+overwrote the first and the chosen ingredient was silently dropped: the live
+calorie preview fell back to "невідомо" and submission sent the raw text instead
+of the resolved name.
+
+SPEC §12 deliberately excludes React components from unit testing, so the
+Playwright smoke run is the only thing that would ever have caught this. It did,
+on its first execution — which is a decent argument for the one E2E test the spec
+asks for.
+
+---
+
+## 2026-08-04 — npm is pinned to 11 inside the Docker build
+
+**Decision.** The `deps` stage runs `npm install -g npm@11` before `npm ci`.
+
+**Reason.** `node:22-alpine` bundles npm 10, and npm 10 and npm 11 compute
+different dependency trees from the same `package-lock.json`. npm 10 rejects this
+lockfile outright:
+
+```
+npm error `npm ci` can only install packages when your package.json and
+npm error package-lock.json ... are in sync.
+npm error Missing: esbuild@0.28.1 from lock file
+```
+
+`esbuild@0.28.1` is `tsx`'s nested copy; the top level hoists `0.25.12` to satisfy
+`drizzle-kit`. npm 11 installs it happily — verified side by side in the same base
+image: npm 10 fails with EUSAGE, npm 11 reports "added 573 packages".
+
+**Alternatives rejected.** Regenerating the lock under npm 10 breaks local
+development, which runs npm 11. Switching to `npm install` in the image gives up
+reproducible builds, which is the entire reason for using `npm ci`. Moving to
+`node:24-alpine` would get npm 11 for free but contradicts SPEC §1's Node 22 LTS.
+
+**Note.** An earlier `npm install --package-lock-only` was also needed: npm 11 had
+installed `tsx`'s nested esbuild without recording it in the lockfile at all.
+
+**Lesson.** `docker compose config` validating proves nothing about the build. That
+gap is why the M0 pull request left "docker compose up end to end" explicitly
+unchecked rather than implying it worked.
+
+---
+
+## 2026-08-05 — No ATB integration, and no hardcoded supermarket URL
+
+**Decision.** M6 ships `MarkdownRetailer` only. No ATB code. No supermarket URL is
+hardcoded anywhere; the search-link template is a constructor option defaulting to a
+plain web search.
+
+**Reason.** SPEC §11 required research first, with a written verdict, and only then
+code. The research (`docs/atb-research.md`) found:
+
+- ATB runs **its own** platform at `zakaz.atbmarket.com`, not zakaz.ua — so the
+  hypothesis SPEC §11 raised, that it might sit on a shared multi-retailer provider,
+  fails. There is no stable third-party interface to integrate against.
+- No public consumer API. The one documented ATB API is EDIN's **B2B supplier EDI**
+  (orders, invoices, despatch advice) — no cart, no catalogue, no retail prices.
+- `robots.txt` allows catalogue pages but disallows `/shop/cart*`, `/cabinet*`,
+  `/auth*`, `/sch*`, `*search*` — precisely what a basket builder needs.
+- The homepage and sitemap return **HTTP 403** to a non-browser client while
+  `robots.txt` returns 200. Bot protection is not a future risk, it is the current
+  state.
+
+The URL decision follows from the last point: because the site could not be fetched,
+the search-URL format could not be verified, and an unverified deeplink means links that
+quietly 404 while somebody is standing in a shop. Better to ship a link that works than
+one that looks specific.
+
+**Note on `robots.txt` and deeplinks.** `robots.txt` governs automated clients. A search
+link a person taps is not crawling, so shipping one breaks nothing. What is being
+declined is software that drives cart and auth endpoints.
+
+**Revisit when** ATB publishes a consumer API, or moves onto a platform that has one.
+The `Retailer` interface exists so that is a drop-in.
+
+---
+
+## 2026-08-05 — One tick drives both schedulers; schedule is times, not cron
+
+**Decision.** All scheduling decisions happen in a single `runTick(now)`. The
+in-process `node-cron` task runs `* * * * *` and calls it; `POST /api/cron/tick` calls
+the same function. `CRON_WEEKLY_PLAN` and `CRON_PREP_AHEAD` are replaced by
+`SCHEDULE_WEEKLY_PLAN_AT`, `SCHEDULE_WEEKLY_PLAN_WEEKDAY` and
+`SCHEDULE_PREP_AHEAD_AT`.
+
+**Reason.** SPEC §9 asks for both an in-process scheduler and an external one behind an
+env flag. Expressing the schedule twice — once in cron expressions for node-cron, once
+in code for the tick endpoint — guarantees they eventually disagree. Expressing it once
+means the tick has to evaluate it, and a tick cannot evaluate a cron expression without
+reimplementing a parser. Times of day it is.
+
+**Consequence.** The in-process task fires every minute and usually decides there is
+nothing to do, which costs nothing at this scale.
+
+---
+
+## 2026-08-05 — Reminder timing is string comparison, never date arithmetic
+
+**Decision.** `domain/reminders.ts` compares `'HH:MM'` strings that the caller has
+already converted to `Europe/Kyiv`. It never constructs a `Date`.
+
+**Reason.** This is where a timezone bug would live, and SPEC §9 requires correct
+daylight-saving behaviour. On the last Sunday in March the Kyiv clock jumps from 03:00
+to 04:00; a reminder set for 08:30 still fires when the wall clock reads 08:30 because
+there is no offset in the calculation to get wrong. Converting an instant to a zoned
+wall clock is `src/lib/clock.ts`'s job, and it uses `Intl`, which knows the transition
+dates. A test asserts the behaviour is identical either side of 2026-03-29.
+
+**Trade-off.** Matching is exact to the minute, so a restart inside the same minute
+could repeat a reminder. Accepted: the alternative is a delivery log, which is more
+state than a two-person app warrants. A late tick misses rather than duplicates, which
+is the better failure for a dinner reminder.
+
+---
+
+## 2026-08-05 — The 24-hour nudge carries no state
+
+**Decision.** The approval reminder fires on the day after the plan, at the same time,
+if next week's menu is still `draft`.
+
+**Reason.** SPEC §9 asks for one reminder if both confirmations have not arrived within
+24 hours. A `nudged_at` column would need writing, reading and keeping in sync with a
+menu that can be regenerated underneath it. The derived rule has the same effect with
+nothing to drift.
+
+---
+
+## 2026-08-05 — MCP uses the web-standard transport, statelessly
+
+**Decision.** `WebStandardStreamableHTTPServerTransport` with `sessionIdGenerator`
+omitted and `enableJsonResponse: true`; a fresh `McpServer` and transport per
+request.
+
+**Reason.** The web-standard transport takes a `Request` and returns a `Response`,
+which is exactly the shape of a Next route handler. The Node-oriented
+`StreamableHTTPServerTransport` would need an `IncomingMessage`/`ServerResponse`
+adapter the App Router does not provide.
+
+Stateless because sessions buy resumable streams, which a tool-only server for two
+people does not need, and would add state to something that currently has none.
+Verified that `tools/list` works on a fresh per-request server, so the SDK does not
+require an `initialize` handshake to be replayed.
+
+`enableJsonResponse` is what makes it safe to tear the server down as soon as
+`handleRequest` resolves — with an SSE stream still open, closing would truncate the
+response.
+
+---
+
+## 2026-08-05 — `parse_recipe` is deliberately not implemented
+
+**Decision.** Skip the optional `parse_recipe(url)` tool from SPEC §8.
+
+**Reason.** It would have the server fetch an arbitrary URL — a server-side request
+forgery surface added to an application that otherwise makes no outbound requests at
+all. And it buys nothing here: the client calling these tools can already read the
+page itself and then call `create_dish`. The M4 acceptance criterion ("read the skill
+and add a dish from this recipe") is satisfied without it, as the passing tests show.
+
+**Revisit if** a caller ever needs recipe extraction without its own web access. It
+must still return a structure for confirmation and never write, per SPEC §8.
+
+---
+
+## 2026-08-05 — `duplicate_ingredient` carries suggestions
+
+**Decision.** `DuplicateIngredientError` gained an optional `suggestions` list, and
+`createIngredient` computes fuzzy candidates before the exact-match check.
+
+**Reason.** SPEC §13 M4 requires that creating `томати` when `помідори свіжі` exists
+returns SUGGESTIONS. In the seeded catalogue `томати` is an alias, so it lands on the
+exact-duplicate path rather than the fuzzy one — and that path should still hand back
+candidates rather than only reporting "taken". A caller can now recover from either
+refusal the same way.
+
+---
+
+## 2026-08-05 — `e2e:prepare` pins its own DATABASE_URL
+
+**Decision.** The script sets `DATABASE_URL=file:./data/e2e.db` for its own migrate
+and seed steps instead of inheriting it.
+
+**Reason.** A bug found by running it standalone: it relied on Playwright's
+`webServer.env` to point at the throwaway database, so invoking
+`npm run e2e:prepare` directly migrated and seeded the DEV database. It was only
+harmless because seeding is idempotent. A script whose whole purpose is destroying a
+database must not be able to pick the wrong one.
+
+It also now deletes every `data/e2e*` entry rather than four fixed filenames, because
+stray `e2e 2.db` … `e2e 6.db` copies accumulated during rapid test iteration. The
+`e2e` prefix cannot match `menu-planner.db`.
+
+---
+
+## 2026-08-05 — Dark mode follows the OS; the class variant is gone
+
+**Decision.** `@custom-variant dark (@media (prefers-color-scheme: dark))`, with the
+dark tokens in a media query rather than under a `.dark` class.
+
+**Reason.** The class-based variant shadcn ships was dead code: nothing in the app
+ever added a `.dark` class, so the entire dark palette never rendered — which is
+precisely how its 1.32:1 leftovers text went unnoticed. A household app for two
+people needs neither a theme toggle nor the state one would have to persist;
+honouring the OS preference is the whole requirement. `color-scheme` is declared in
+both themes so native controls and scrollbars follow along.
+
+**Consequence.** Adding a manual toggle later means reintroducing the class variant
+alongside the media query. Not needed now, and `e2e/design.spec.ts` asserts the dark
+palette actually renders so this cannot silently regress.
+
+---
+
+## 2026-08-05 — Contrast is enforced by a browser test, not an audit
+
+**Decision.** `e2e/design.spec.ts` computes contrast for every element with its own
+visible text, in both themes, and fails the suite below AA.
+
+**Reason.** A static audit goes stale the instant a token changes, and all three
+contrast defects this milestone fixed were invisible in review. The test measures
+what a browser actually paints.
+
+Two things it has to get right, both learned the hard way:
+
+- **Colours must be resolved by painting, not parsing.** Chromium reports computed
+  colours as `lab(…)` / `oklab(…)`; the first version required hex and therefore
+  examined ZERO elements while reporting zero failures. It now fills one canvas
+  pixel and reads it back.
+- **Translucent layers must be composited.** Tailwind modifiers such as
+  `bg-primary/5` are genuinely semi-transparent; treating them as opaque produced
+  absurd ratios like 1.05:1 for perfectly legible text. Every layer up to the first
+  opaque ancestor is painted in order, and translucent text colours are composited
+  over their own background.
+
+**Consequence.** The audit reports how many elements it examined and the test
+asserts that count, so a future selector break cannot restore a vacuous pass.
+
+**Related.** Blanket `opacity` on de-emphasised UI is avoided: it drags text below AA
+and hides the element from this audit instead of fixing it. Ticked shopping rows use
+colour plus a strike-through.
+
+---
+
 ## 2026-08-04 — Calendar arithmetic in the domain, "today" outside it
 
 **Decision.** `domain/dates.ts` does pure UTC arithmetic on `YYYY-MM-DD`

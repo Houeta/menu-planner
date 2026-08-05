@@ -15,7 +15,12 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/domain/**/*.ts'],
-      exclude: ['src/domain/**/*.test.ts', 'src/domain/**/types.ts'],
+      exclude: [
+        'src/domain/**/*.test.ts',
+        'src/domain/**/types.ts',
+        // Test scaffolding, not production code.
+        'src/domain/fixtures.ts',
+      ],
       thresholds: {
         lines: 90,
         functions: 90,

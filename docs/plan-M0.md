@@ -53,6 +53,9 @@ to be the week grid.
 - [x] `npm run db:migrate` creates all 11 SPEC §3 tables and their indexes on an
       empty file
 - [x] `docker compose config` validates
+- [x] `docker compose up -d` builds and runs end to end: migrations apply, the app
+      serves on :3000, and `docker compose run --rm seed` loads the catalogue.
+      Required pinning npm 11 in the `deps` stage — see DECISIONS.md.
 - [ ] `npm run lint` — not available; boundaries are asserted by
       `src/architecture.test.ts` instead (see DECISIONS.md)
 

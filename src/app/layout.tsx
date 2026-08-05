@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import { Manrope, Unbounded } from 'next/font/google';
 
+import { SiteNav } from '@/components/site-nav';
+
 import './globals.css';
 
 /**
@@ -45,6 +47,7 @@ export default function RootLayout({
   return (
     <html lang="uk" className={`${manrope.variable} ${unbounded.variable}`}>
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
+        <SiteNav />
         {children}
       </body>
     </html>
