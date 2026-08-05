@@ -45,8 +45,30 @@ Migrations run in a dedicated one-shot `migrate` container that the `app`
 service waits on, so applying the schema stays an explicit step — the web
 process never migrates at boot.
 
-The SQLite file lives on the `menu-planner-data` volume at
-`/data/menu-planner.db`.
+The `menu-planner-data` volume holds everything the household owns: the SQLite
+file at `/data/menu-planner.db` and uploaded dish photos under `/data/uploads`.
+One directory to back up.
+
+### Repairing a volume created before August 2026
+
+The `migrate` container used to run as root, which left `menu-planner.db` owned
+by `root` inside a volume the unprivileged app process could only read. The
+symptom was specific and misleading: every page and every menu preview worked,
+but saving a menu failed with "Щось пішло не так" — reads succeed on a
+`SQLITE_READONLY` database, writes do not.
+
+The image now runs migrations as the same uid as the app, so new deployments are
+correct. An existing volume needs its ownership fixed once:
+
+```bash
+docker compose down
+docker run --rm -u 0 -v menu-planner_menu-planner-data:/data alpine \
+  chown -R 1001:1001 /data
+docker compose up -d
+```
+
+Without this, `docker compose up` now fails at the `migrate` step rather than
+starting an app that cannot write — loud is better than silently read-only.
 
 ## Scripts
 

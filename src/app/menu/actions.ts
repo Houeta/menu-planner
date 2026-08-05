@@ -4,15 +4,19 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
 import { consumedServings } from '@/domain/generator/leftovers';
+import type { PlannedSlot } from '@/domain/generator/types';
 import { computeDishKcal } from '@/domain/kcal';
+import type { SlotCandidate } from '@/domain/manual';
 import { isMealType } from '@/domain/types';
 import { runAction, type ActionResult } from '@/lib/action-result';
 import { listDishesForGenerator } from '@/services/dishes';
 import { InvalidInputError, isServiceError } from '@/services/errors';
 import {
   generateAndSaveMenu,
+  listSlotCandidates,
   previewMenu,
   replaceSlot,
+  saveManualMenu,
   setSlotLocked,
 } from '@/services/menus';
 import { setShoppingCheck } from '@/services/shopping';
@@ -117,6 +121,74 @@ export async function saveMenuAction(
 ): Promise<ActionResult<{ readonly id: number }>> {
   return runAction(async () => {
     const menu = await generateAndSaveMenu(payload.params, payload.seed);
+
+    revalidatePath('/');
+    revalidatePath(`/menu/${menu.id}/shopping`);
+
+    return { id: menu.id };
+  });
+}
+
+// --- Manual assembly ------------------------------------------------------
+
+/** A slot as the manual builder holds it, before it is a database row. */
+export type ManualSlotPayload = {
+  readonly date: string;
+  readonly mealType: string;
+  readonly dishId: number | null;
+  readonly servings: number;
+  readonly coveredBySlotKey: string | null;
+  readonly isLocked: boolean;
+};
+
+function readManualSlots(slots: readonly ManualSlotPayload[]): readonly PlannedSlot[] {
+  return slots.map((slot) => {
+    if (!isMealType(slot.mealType)) {
+      throw new InvalidInputError(`Невідомий прийом їжі: ${slot.mealType}`);
+    }
+    return {
+      date: slot.date,
+      mealType: slot.mealType,
+      dishId: slot.dishId,
+      servings: slot.servings,
+      coveredBySlotKey: slot.coveredBySlotKey,
+      isLocked: slot.isLocked,
+    };
+  });
+}
+
+/**
+ * Scored candidates for one slot, given the week as it currently stands.
+ *
+ * Called every time a picker opens, because the scores depend on what is already
+ * chosen — that dependency is exactly what makes them useful.
+ */
+export async function slotCandidatesAction(payload: {
+  readonly params: unknown;
+  readonly slots: readonly ManualSlotPayload[];
+  readonly date: string;
+  readonly mealType: string;
+}): Promise<ActionResult<readonly SlotCandidate[]>> {
+  return runAction(async () => {
+    if (!isMealType(payload.mealType)) {
+      throw new InvalidInputError('Некоректний прийом їжі');
+    }
+
+    return listSlotCandidates(
+      payload.params,
+      readManualSlots(payload.slots),
+      payload.date,
+      payload.mealType,
+    );
+  });
+}
+
+export async function saveManualMenuAction(payload: {
+  readonly params: unknown;
+  readonly slots: readonly ManualSlotPayload[];
+}): Promise<ActionResult<{ readonly id: number }>> {
+  return runAction(async () => {
+    const menu = await saveManualMenu(payload.params, readManualSlots(payload.slots));
 
     revalidatePath('/');
     revalidatePath(`/menu/${menu.id}/shopping`);

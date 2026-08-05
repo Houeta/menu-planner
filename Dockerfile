@@ -35,6 +35,20 @@ RUN npm run build
 # one-shot container; see the `migrate` service in docker-compose.yml.
 FROM build AS migrator
 ENV NODE_ENV=production
+
+# This stage creates the SQLite file, so it MUST run as the same uid as the
+# runtime. Running it as root produced a root-owned `menu-planner.db` inside a
+# volume whose directory was nextjs-owned: the unprivileged app could open the
+# file for reading — so previews worked — but every write failed with
+# SQLITE_READONLY, surfacing in the UI as a generic "щось пішло не так" when
+# saving a menu. A shared volume matches on uid, not username, so both stages
+# must agree on 1001:1001.
+RUN addgroup -g 1001 -S nodejs \
+ && adduser -S -u 1001 -G nodejs nextjs \
+ && mkdir -p /data \
+ && chown -R nextjs:nodejs /data
+USER nextjs
+
 CMD ["npx", "tsx", "src/db/migrate.ts"]
 
 # --- runtime ---------------------------------------------------------------

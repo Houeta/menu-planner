@@ -28,6 +28,9 @@ services:
       - '3000:3000'
     environment:
       DATABASE_URL: file:/data/menu-planner.db
+      # Inside the same volume as the database: one directory holds all of the
+      # household's data, so a backup that misses the photos is not possible.
+      UPLOADS_DIR: /data/uploads
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Kyiv}
       # SPEC §10: behind a reverse proxy switch this to `proxy`.

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { DishImage } from '@/components/dish-image';
 import { KcalFigure } from '@/components/kcal-figure';
 import { Button } from '@/components/ui/button';
 import { MEAL_TYPES, isMealType, type Rating } from '@/domain/types';
@@ -125,8 +126,11 @@ export default async function DishesPage({
                     href={`/dishes/${dish.id}`}
                     className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/50"
                   >
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h2 className="font-medium">{dish.name}</h2>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <DishImage src={dish.imageUrl} size="sm" />
+                        <h2 className="font-medium">{dish.name}</h2>
+                      </div>
                       <span className="shrink-0 text-sm text-muted-foreground">
                         {score === null ? 'без оцінки' : `★ ${score}`}
                       </span>

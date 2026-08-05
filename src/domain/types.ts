@@ -128,6 +128,11 @@ export type Dish = {
   /** Still good the next day — precondition for the leftovers pass (SPEC §5). */
   readonly batchFriendly: boolean;
   readonly recipeUrl: string | null;
+  /**
+   * Picture of the dish: an `https` link, or the app-served path of an uploaded
+   * photo. One field for both — see `domain/images.ts` for what is accepted.
+   */
+  readonly imageUrl: string | null;
   readonly notes: string | null;
   /** kcal PER SERVING. When set it wins over the computed value (SPEC §3). */
   readonly kcalOverride: number | null;
@@ -158,7 +163,15 @@ export type User = {
   readonly id: number;
   readonly name: string;
   readonly telegramChatId: string | null;
-  readonly dailyKcalTarget: number | null;
+  /**
+   * This person's own daily band; `null` when they have not set one.
+   *
+   * Per person rather than per household: the two people here run 1200 and
+   * 1800–2000. The generator plans against the SUM (they eat from the same pots),
+   * and each person's share is derived back out — see `domain/kcal-targets.ts`.
+   */
+  readonly dailyKcalMin: number | null;
+  readonly dailyKcalMax: number | null;
   /** 'HH:MM' in APP_TIMEZONE, or `null` to disable that reminder. */
   readonly notifyBreakfast: string | null;
   readonly notifyLunch: string | null;

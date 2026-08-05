@@ -533,3 +533,101 @@ strings. Resolving the current date in `Europe/Kyiv` lives in `src/lib/clock.ts`
 breaking the fixed-seed reproducibility the generator tests rely on. The zone
 cannot be ignored either: at 01:00 in Kyiv it is still yesterday in UTC, which
 would plan the wrong week and fire reminders a day early.
+
+---
+
+## 2026-08-05 — Per-person calorie bands, summed into the day budget
+
+**Decision.** `users.daily_kcal_target REAL` (SPEC §schema) is replaced by
+`users.daily_kcal_min` / `users.daily_kcal_max` (migrations 0002 and 0003). The
+generator's daily budget is the SUM of everyone's bands; each person's share of a
+planned day is derived back out proportionally to their band midpoint
+(`domain/kcal-targets.ts`). Every place a day's calories are shown now says whose
+they are — "3080 ккал на двох" — with the per-person split beneath.
+
+**Reason.** The two people in this household hold to 1200 and 1800–2000. A single
+household number can express neither the difference nor the fact that one wants a
+range and the other a point, and the previous UI showed a household total against a
+label that read as one person's target, which made a normal day look like a disaster.
+Keeping the sum as the constraint is right because the food comes out of one pot; the
+missing piece was saying so.
+
+**Alternatives.** (a) Count the band per person and multiply nowhere — rejected: two
+people eating one pot do not eat equal portions when their targets differ by 60%, so
+"one serving each" is the wrong model, and it was tried and reverted. (b) Keep one
+household band and only relabel it — rejected as the weaker half of the same fix: it
+makes the number honest but still cannot say whose day is short.
+
+**Consequence.** `menus.params` keeps storing the resolved sum, so an old menu is
+still measured against the band it was planned with. A partially-filled band reads as
+a point target rather than as unbounded.
+
+---
+
+## 2026-08-05 — Dish pictures: one column, bytes decide the format
+
+**Decision.** `dishes.image_url TEXT NULL` holds either an `https` link or the
+app-served path of an uploaded photo (`/api/dish-images/<digest>.<ext>`). Uploads are
+content-addressed, validated by magic bytes in `domain/images.ts`, stored under
+`UPLOADS_DIR`, and served by a route handler.
+
+**Reason.** One column because everything downstream only ever needs "where do I
+point an `<img>`". Magic-byte validation because the filename extension and the
+`Content-Type` header are both supplied by the uploader — trusting either is how an
+upload directory starts serving HTML from our own origin. SVG is refused outright: it
+is a script container, and no camera produces one.
+
+**Alternatives.** (a) Separate columns for link and upload — rejected, YAGNI: no
+caller distinguishes them. (b) Store bytes as a BLOB in SQLite — rejected: it bloats
+every backup of a file that is otherwise small, for no gain at this scale.
+(c) `next/image` — rejected: it needs every external host whitelisted in
+`next.config.ts` ahead of time, which would turn "paste a link" into "paste a link
+from a domain the developer already thought of".
+
+**Consequence.** A route handler exists outside the webhook/MCP/cron set SPEC allows,
+because serving bytes for an `<img>` is a GET resource and a Server Action cannot be
+one. `UPLOADS_DIR` points inside the database volume in Docker, so one directory is
+still the whole backup.
+
+---
+
+## 2026-08-05 — Bento mode is a pure slots → slots function
+
+**Decision.** "Dinner = next day's lunch" is `applyBento(slots, dates)` in
+`domain/manual.ts`, applied to what is displayed rather than stored as a separate
+flag. Derived lunches are locked; the first lunch of the week stays editable. The
+source dinner cooks a double portion.
+
+**Reason.** The UI re-applies it after every change, so it must be idempotent —
+recomputing `servings` from the per-sitting figure rather than doubling in place is
+what stops a Monday dinner cooking for sixteen by Wednesday. Deriving the view rather
+than storing it means the grid and the week that gets saved cannot disagree about
+which lunch is leftovers.
+
+**Alternatives.** (a) Reuse the generator's `applyLeftovers` — rejected: it *chooses*
+what to make leftovers by heuristic (batch-friendly, slow to cook, inside the calorie
+band), whereas bento is a fixed rule the person asked for. (b) Lock every lunch
+including Monday's — rejected: Monday's source dinner belongs to the previous week's
+menu, so the slot would be permanently blank with no way to fill it.
+
+**Consequence.** Manual mode saves every slot locked, so regenerating the week cannot
+silently replace a hand-picked dish. Bento in automatic mode saves through the manual
+path for the same reason: re-running the generator would undo the restructuring.
+
+---
+
+## 2026-08-05 — The migrator container runs as the app's uid
+
+**Decision.** The `migrator` stage in the Dockerfile creates the `nextjs` user
+(uid 1001) and runs as it, matching the `runtime` stage.
+
+**Reason.** Running migrations as root created `/data/menu-planner.db` owned by
+`root:root` with mode 644 inside a volume whose directory was `nextjs`-owned. The
+unprivileged app could open it for reading — so every page and every preview worked —
+but every write failed with `SQLITE_READONLY`, surfacing as a generic "Щось пішло не
+так" when saving a menu. A shared volume matches on uid, not username.
+
+**Consequence.** A volume created before this fix still holds a root-owned database
+file; the image change cannot repair it, so `README.md` documents the one-off
+`chown`. Migrations now fail loudly on such a volume instead of leaving the app
+silently read-only.

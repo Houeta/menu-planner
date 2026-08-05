@@ -5,11 +5,13 @@ import { Button } from '@/components/ui/button';
 import { WeekGrid } from '@/components/week-grid';
 import { startOfWeek } from '@/domain/dates';
 import { computeDishKcal } from '@/domain/kcal';
+import { personBandOf } from '@/domain/kcal-targets';
 import { MEAL_TYPES, type MenuSlotWithDish } from '@/domain/types';
 import { today } from '@/lib/clock';
 import { MEAL_TYPE_LABELS, formatCookTime } from '@/lib/labels';
 import { getCurrentMenu } from '@/services/menus';
 import { listDishes } from '@/services/dishes';
+import { listUsers } from '@/services/users';
 
 /**
  * Home: this week's plan.
@@ -98,6 +100,9 @@ export default async function HomePage({
 
   const menu = await getCurrentMenu(currentDate);
   const dishes = await listDishes();
+  // Whose calories these are: the day total is a household figure, and the grid
+  // splits it back per person against each of their own targets.
+  const people = (await listUsers()).map(personBandOf);
 
   const todaySlots = menu?.slots.filter((slot) => slot.date === currentDate) ?? [];
   const sourceDateById = new Map(menu?.slots.map((slot) => [slot.id, slot.date]) ?? []);
@@ -173,6 +178,7 @@ export default async function HomePage({
               min: menu.params.dailyKcalMin,
               max: menu.params.dailyKcalMax,
             }}
+            people={people}
           />
         </>
       )}

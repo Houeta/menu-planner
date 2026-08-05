@@ -50,6 +50,7 @@ function makeDish(
     prepAheadHours: null,
     batchFriendly: false,
     recipeUrl: null,
+    imageUrl: null,
     notes: null,
     kcalOverride: null,
     isArchived: false,

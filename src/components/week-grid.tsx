@@ -1,10 +1,12 @@
 import Link from 'next/link';
 
 import { replaceSlotFormAction, toggleSlotLockFormAction } from '@/app/menu/actions';
+import { DishImage } from '@/components/dish-image';
+import { KcalDayReadout } from '@/components/kcal-day-readout';
 import { KcalFigure } from '@/components/kcal-figure';
-import { KcalMeter } from '@/components/kcal-meter';
 import { isoWeekday, weekDates, type IsoDate } from '@/domain/dates';
 import { computeDishKcal } from '@/domain/kcal';
+import type { PersonKcalBand } from '@/domain/kcal-targets';
 import { MEAL_TYPES, type MealType, type MenuSlotWithDish } from '@/domain/types';
 import { MEAL_TYPE_LABELS, WEEKDAY_SHORT_LABELS, formatCookTime } from '@/lib/labels';
 import { cn } from '@/lib/utils';
@@ -31,6 +33,8 @@ type WeekGridProps = {
   readonly kcalByDate: ReadonlyMap<IsoDate, number>;
   /** Generation targets, so the band meter has something to measure against. */
   readonly kcalTarget: { readonly min: number; readonly max: number };
+  /** Whose day this is, so a household total can be read per person. */
+  readonly people: readonly PersonKcalBand[];
 };
 
 function weekdayLabel(date: IsoDate): string {
@@ -130,15 +134,20 @@ function Slot({
         <span className="text-sm text-muted-foreground">не заплановано</span>
       ) : (
         <>
-          <Link
-            href={`/dishes/${slot.dish.id}`}
-            className={cn(
-              'text-sm font-medium leading-snug hover:underline',
-              isLeftover && 'text-leftover-foreground',
-            )}
-          >
-            {slot.dish.name}
-          </Link>
+          <div className="flex items-start gap-2">
+            {/* Dimmed on a leftover slot: the picture then reads as "the same food,
+                already made" rather than as another thing to cook. */}
+            <DishImage src={slot.dish.imageUrl} size="sm" isDimmed={isLeftover} />
+            <Link
+              href={`/dishes/${slot.dish.id}`}
+              className={cn(
+                'text-sm font-medium leading-snug hover:underline',
+                isLeftover && 'text-leftover-foreground',
+              )}
+            >
+              {slot.dish.name}
+            </Link>
+          </div>
 
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
             {isLeftover ? (
@@ -175,6 +184,7 @@ export function WeekGrid({
   today,
   kcalByDate,
   kcalTarget,
+  people,
 }: WeekGridProps) {
   const dates = weekDates(weekStart);
   const byDateAndMeal = new Map(
@@ -228,20 +238,14 @@ export function WeekGrid({
                   </span>
                   {isToday && <span className="ml-2 text-xs"> · сьогодні</span>}
                 </h3>
-                {dayTotal > 0 && (
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {isDayComplete ? '' : '≥ '}
-                    {Math.round(dayTotal)} ккал
-                  </span>
-                )}
               </div>
 
               {dayTotal > 0 && (
-                <KcalMeter
+                <KcalDayReadout
                   total={dayTotal}
-                  min={kcalTarget.min}
-                  max={kcalTarget.max}
+                  band={kcalTarget}
                   isComplete={isDayComplete}
+                  people={people}
                 />
               )}
             </header>

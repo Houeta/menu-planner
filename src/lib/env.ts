@@ -19,6 +19,15 @@ const WALL_CLOCK_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default(DEFAULT_DATABASE_URL),
 
+  /**
+   * Where uploaded dish photos are written.
+   *
+   * Defaults next to the development database. In Docker this points at the same
+   * volume the database lives in, so photos survive a redeploy and the household's
+   * data stays one directory to back up.
+   */
+  UPLOADS_DIR: z.string().min(1).default('./data/uploads'),
+
   APP_BASE_URL: z.url().default('http://localhost:3000'),
   APP_TIMEZONE: z.string().min(1).default('Europe/Kyiv'),
 

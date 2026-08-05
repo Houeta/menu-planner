@@ -29,17 +29,35 @@ import { SEED_INGREDIENTS } from './ingredients';
  * them would feed the generator's strongest input with fiction.
  */
 
-/** Placeholder identities — rename in the UI, or set SEED_USERS. */
-const DEFAULT_USER_NAMES = ['Користувач 1', 'Користувач 2'] as const;
+type SeedUser = {
+  readonly name: string;
+  /** Own daily calorie band; the household budget is the sum of these. */
+  readonly min: number | null;
+  readonly max: number | null;
+};
 
-function seedUserNames(): readonly string[] {
+/**
+ * The two people this household is for, with the targets they hold to.
+ *
+ * Bands rather than one shared number, because they are genuinely different: one
+ * range and one point. `SEED_USERS` still overrides the names for anyone else
+ * setting the app up, in which case the bands are left unset and entered in
+ * /settings.
+ */
+const DEFAULT_USERS: readonly SeedUser[] = [
+  { name: 'Богдан', min: 1800, max: 2000 },
+  { name: 'Марія', min: 1200, max: 1200 },
+];
+
+function seedUsersList(): readonly SeedUser[] {
   const configured = process.env.SEED_USERS?.trim();
-  if (configured === undefined || configured.length === 0) return DEFAULT_USER_NAMES;
+  if (configured === undefined || configured.length === 0) return DEFAULT_USERS;
 
   return configured
     .split(',')
     .map((name) => name.trim())
-    .filter((name) => name.length > 0);
+    .filter((name) => name.length > 0)
+    .map((name) => ({ name, min: null, max: null }));
 }
 
 type Counters = { created: number; skipped: number };
@@ -47,12 +65,12 @@ type Counters = { created: number; skipped: number };
 async function seedUsers(): Promise<Counters> {
   const counters: Counters = { created: 0, skipped: 0 };
 
-  for (const name of seedUserNames()) {
-    if ((await findUserByName(name)) !== null) {
+  for (const user of seedUsersList()) {
+    if ((await findUserByName(user.name)) !== null) {
       counters.skipped += 1;
       continue;
     }
-    await ensureUser(name);
+    await ensureUser(user.name, { min: user.min, max: user.max });
     counters.created += 1;
   }
 

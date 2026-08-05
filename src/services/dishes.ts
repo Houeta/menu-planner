@@ -226,6 +226,7 @@ export async function createDish(input: CreateDishInput): Promise<DishDetail> {
         prepAheadHours: input.prepAheadHours,
         batchFriendly: input.batchFriendly,
         recipeUrl: input.recipeUrl,
+        imageUrl: input.imageUrl,
         notes: input.notes,
         kcalOverride: input.kcalOverride,
         createdAt: timestamp(),

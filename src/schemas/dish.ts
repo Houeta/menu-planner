@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { isAllowedImageSource } from '@/domain/images';
 import { MEAL_TYPES, UNITS } from '@/domain/types';
 
 /**
@@ -52,6 +53,21 @@ export const createDishSchema = z.object({
     .default(null),
   batchFriendly: z.boolean().default(false),
   recipeUrl: z.url('Посилання виглядає некоректним').nullable().default(null),
+  /**
+   * A pasted `https` link or an uploaded photo's path — one field for both.
+   *
+   * Validated by the domain rather than by `z.url()`, because an app-served path is
+   * not a URL and a `data:` URL is one. MCP and the bot get the same rule for free.
+   */
+  imageUrl: z
+    .string()
+    .trim()
+    .refine(
+      isAllowedImageSource,
+      'Потрібне https-посилання на зображення або завантажене фото',
+    )
+    .nullable()
+    .default(null),
   notes: z.string().trim().max(2000).nullable().default(null),
   /** kcal per serving; overrides the computed value when set (SPEC §3). */
   kcalOverride: z.number().positive().max(MAX_KCAL_OVERRIDE).nullable().default(null),

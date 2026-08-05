@@ -59,7 +59,8 @@ export async function findUserByChatId(chatId: string): Promise<User | null> {
 }
 
 export type UserPreferencesPatch = {
-  readonly dailyKcalTarget?: number | null;
+  readonly dailyKcalMin?: number | null;
+  readonly dailyKcalMax?: number | null;
   readonly notifyBreakfast?: string | null;
   readonly notifyLunch?: string | null;
   readonly notifyDinner?: string | null;
@@ -76,13 +77,27 @@ export async function updateUserPreferences(
   return row;
 }
 
-/** Creates a user if the name is not taken; used by the seed script. */
-export async function ensureUser(name: string): Promise<User> {
+/**
+ * Creates a user if the name is not taken; used by the seed script.
+ *
+ * An existing user is returned untouched, band included: the seed must never
+ * overwrite a target someone has since adjusted in /settings.
+ */
+export async function ensureUser(
+  name: string,
+  band: { readonly min: number | null; readonly max: number | null } = {
+    min: null,
+    max: null,
+  },
+): Promise<User> {
   const existing = await findUserByName(name);
   if (existing !== null) return existing;
 
   const db = await getDb();
-  const [row] = await db.insert(users).values({ name }).returning();
+  const [row] = await db
+    .insert(users)
+    .values({ name, dailyKcalMin: band.min, dailyKcalMax: band.max })
+    .returning();
   if (row === undefined) throw new Error(`Failed to create user '${name}'`);
   return row;
 }

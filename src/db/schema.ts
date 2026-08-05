@@ -97,6 +97,13 @@ export const dishes = sqliteTable(
     prepAheadHours: integer('prep_ahead_hours'),
     batchFriendly: integer('batch_friendly', { mode: 'boolean' }).notNull().default(false),
     recipeUrl: text('recipe_url'),
+    /**
+     * Picture of the dish: either an external URL the person pasted, or the
+     * app-served path of a photo they uploaded (`/api/dish-images/<file>`). One
+     * column for both, because everything downstream only ever needs "where do I
+     * point an <img> at" — storing the two cases apart would buy nothing.
+     */
+    imageUrl: text('image_url'),
     notes: text('notes'),
     /** kcal per serving; wins over the computed value when set. */
     kcalOverride: real('kcal_override'),
@@ -134,7 +141,18 @@ export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull().unique(),
   telegramChatId: text('telegram_chat_id').unique(),
-  dailyKcalTarget: real('daily_kcal_target'),
+  /**
+   * This person's own daily calorie band, replacing the single
+   * `daily_kcal_target` SPEC §schema originally named (see docs/DECISIONS.md).
+   *
+   * Two people in one household do not share a target — 1200 and 1800–2000 are
+   * both normal — and one of them wants a range while the other wants a point.
+   * The generator's day budget is the SUM of these bands, because everyone eats
+   * from the same pots; each person's share is then proportional to their own
+   * band. A single household number could express neither fact.
+   */
+  dailyKcalMin: real('daily_kcal_min'),
+  dailyKcalMax: real('daily_kcal_max'),
   /** 'HH:MM' in APP_TIMEZONE, or NULL to disable. */
   notifyBreakfast: text('notify_breakfast'),
   notifyLunch: text('notify_lunch'),

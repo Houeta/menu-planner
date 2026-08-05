@@ -195,6 +195,7 @@ function makeDish(
     prepAheadHours: rng() < 0.1 ? 12 : null,
     batchFriendly: isSlow && rng() < 0.7,
     recipeUrl: null,
+    imageUrl: null,
     notes: null,
     kcalOverride: null,
     isArchived: false,
