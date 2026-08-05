@@ -109,7 +109,18 @@ export async function ensureUser(
  * by hand, and a misread character turns into a support conversation.
  */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const CODE_LENGTH = 8;
+
+/**
+ * Five characters over a 32-symbol alphabet — about 33.5 million codes.
+ *
+ * Short because it is read off a screen and typed into a chat by hand, and every
+ * extra character is another chance to mistype. Five is safe here for reasons that do
+ * not generalise: a code lives 15 minutes, is single-use, and is destroyed the moment
+ * it is redeemed, so an attacker gets one guess per issued code rather than unlimited
+ * attempts against a standing secret. Raise this if codes ever become long-lived or
+ * reusable.
+ */
+const CODE_LENGTH = 5;
 const CODE_TTL_MINUTES = 15;
 
 function generateLinkCode(): string {
@@ -154,7 +165,14 @@ export async function issueLinkCode(userId: number): Promise<LinkCode> {
  */
 export async function bindChatByCode(code: string, chatId: string): Promise<User> {
   const db = await getDb();
-  const normalized = code.trim().toUpperCase();
+  /*
+   * Everything that is not a code character is dropped, not just the outer spaces.
+   * This code is read off one screen and typed into another, so it arrives with
+   * stray spaces, dashes and the odd invisible character from a copy-paste. None of
+   * those change which code was meant, and refusing them would look like the code
+   * itself was wrong.
+   */
+  const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
   if (normalized.length === 0) {
     throw new InvalidInputError('Порожній код привʼязки.');

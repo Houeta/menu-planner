@@ -1,14 +1,13 @@
 import Link from 'next/link';
 
-import { KcalFigure } from '@/components/kcal-figure';
+import { TodayPanel } from '@/components/today-panel';
 import { Button } from '@/components/ui/button';
 import { WeekGrid } from '@/components/week-grid';
+import { WeekMatrix } from '@/components/week-matrix';
 import { startOfWeek } from '@/domain/dates';
 import { computeDishKcal } from '@/domain/kcal';
 import { personBandOf } from '@/domain/kcal-targets';
-import { MEAL_TYPES, type MenuSlotWithDish } from '@/domain/types';
 import { today } from '@/lib/clock';
-import { MEAL_TYPE_LABELS, formatCookTime } from '@/lib/labels';
 import { getCurrentMenu } from '@/services/menus';
 import { listDishes } from '@/services/dishes';
 import { listUsers } from '@/services/users';
@@ -22,72 +21,6 @@ import { listUsers } from '@/services/users';
  */
 
 type SearchParams = Promise<{ readonly error?: string }>;
-
-function TodayCard({
-  slots,
-  sourceDateById,
-}: {
-  readonly slots: readonly MenuSlotWithDish[];
-  readonly sourceDateById: ReadonlyMap<number, string>;
-}) {
-  return (
-    <section
-      aria-label="Що готуємо сьогодні"
-      className="flex flex-col gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4"
-    >
-      <h2 className="font-display text-lg font-medium">Сьогодні</h2>
-
-      <ul className="flex flex-col divide-y divide-primary/15">
-        {MEAL_TYPES.map((mealType) => {
-          const slot = slots.find((candidate) => candidate.mealType === mealType);
-          const isLeftover = slot?.coveredBySlotId != null;
-          const sourceDate =
-            slot?.coveredBySlotId == null
-              ? null
-              : sourceDateById.get(slot.coveredBySlotId) ?? null;
-
-          return (
-            <li key={mealType} className="flex items-baseline justify-between gap-3 py-2">
-              <span className="min-w-20 text-sm text-muted-foreground">
-                {MEAL_TYPE_LABELS[mealType]}
-              </span>
-
-              {slot?.dish == null ? (
-                <span className="flex-1 text-sm text-muted-foreground">не заплановано</span>
-              ) : (
-                <span className="flex flex-1 flex-col">
-                  <Link href={`/dishes/${slot.dish.id}`} className="font-medium hover:underline">
-                    {slot.dish.name}
-                  </Link>
-                  <span className="text-xs text-muted-foreground">
-                    {isLeftover ? (
-                      <span className="font-medium text-leftover-foreground">
-                        залишки
-                        {sourceDate === null
-                          ? ''
-                          : ` від ${Number(sourceDate.slice(8, 10))}-го`}{' '}
-                        · тільки розігріти
-                      </span>
-                    ) : (
-                      formatCookTime(slot.dish.cookTimeMin)
-                    )}
-                  </span>
-                </span>
-              )}
-
-              {slot?.dish != null && (
-                <KcalFigure
-                  kcal={computeDishKcal(slot.dish)}
-                  className="shrink-0 text-sm text-muted-foreground"
-                />
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
 
 export default async function HomePage({
   searchParams,
@@ -107,8 +40,36 @@ export default async function HomePage({
   const todaySlots = menu?.slots.filter((slot) => slot.date === currentDate) ?? [];
   const sourceDateById = new Map(menu?.slots.map((slot) => [slot.id, slot.date]) ?? []);
 
+  const band = {
+    min: menu?.params.dailyKcalMin ?? 0,
+    max: menu?.params.dailyKcalMax ?? 0,
+  };
+  const todayTotal = menu?.kcalByDate.get(currentDate) ?? 0;
+  const todayLeftoverKcal = todaySlots.reduce((sum, slot) => {
+    if (slot.dish == null || slot.coveredBySlotId === null) return sum;
+    return sum + (computeDishKcal(slot.dish).perServing ?? 0);
+  }, 0);
+  const isTodayComplete = todaySlots.every(
+    (slot) => slot.dish == null || computeDishKcal(slot.dish).isComplete,
+  );
+
+  // Distinct things to buy this week. Covered slots cook nothing, so they buy
+  // nothing — counting them would inflate the figure the legend states.
+  const weekIngredientIds = new Set<number>();
+  for (const slot of menu?.slots ?? []) {
+    if (slot.dish == null || slot.coveredBySlotId !== null) continue;
+    for (const line of slot.dish.ingredients) {
+      if (!line.isOptional && !line.ingredient.isPantryStaple) {
+        weekIngredientIds.add(line.ingredientId);
+      }
+    }
+  }
+  const leftoverSlots = (menu?.slots ?? []).filter(
+    (slot) => slot.coveredBySlotId !== null,
+  ).length;
+
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 pb-24 sm:pb-6">
+    <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 pb-24 sm:px-6 sm:pb-8 lg:px-10">
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="flex flex-col">
           <p className="text-sm text-muted-foreground">
@@ -165,21 +126,56 @@ export default async function HomePage({
       ) : (
         <>
           {todaySlots.length > 0 && (
-            <TodayCard slots={todaySlots} sourceDateById={sourceDateById} />
+            <TodayPanel
+              date={currentDate}
+              slots={todaySlots}
+              sourceDateById={sourceDateById}
+              status={menu.status}
+              band={band}
+              total={todayTotal}
+              leftoverKcal={todayLeftoverKcal}
+              isComplete={isTodayComplete}
+            />
           )}
 
-          <WeekGrid
-            menuId={menu.id}
-            weekStart={menu.weekStart}
-            slots={menu.slots}
-            today={currentDate}
-            kcalByDate={menu.kcalByDate}
-            kcalTarget={{
-              min: menu.params.dailyKcalMin,
-              max: menu.params.dailyKcalMax,
-            }}
-            people={people}
-          />
+          {/*
+            Two readings of the same week, each where it can be read. The matrix needs
+            seven columns, which do not exist on a phone; the day cards carry the slot
+            actions, which is what a phone is for.
+          */}
+          <div className="hidden lg:block">
+            <WeekMatrix weekStart={menu.weekStart} slots={menu.slots} today={currentDate} />
+          </div>
+
+          <div className="lg:hidden">
+            <WeekGrid
+              menuId={menu.id}
+              weekStart={menu.weekStart}
+              slots={menu.slots}
+              today={currentDate}
+              kcalByDate={menu.kcalByDate}
+              kcalTarget={band}
+              people={people}
+            />
+          </div>
+
+          {/* Stated once, under whichever reading is on screen. */}
+          {(leftoverSlots > 0 || weekIngredientIds.size > 0) && (
+            <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+              {leftoverSlots > 0 && (
+                <span className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="size-2.5 rounded-[3px] bg-leftover-surface ring-1 ring-leftover/60"
+                  />
+                  залишки — тільки розігріти
+                </span>
+              )}
+              {weekIngredientIds.size > 0 && (
+                <span>{weekIngredientIds.size} інгредієнтів на тиждень</span>
+              )}
+            </p>
+          )}
         </>
       )}
     </main>

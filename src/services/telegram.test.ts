@@ -153,7 +153,10 @@ describe('issueLinkCode', () => {
     const user = await ensureUser('Тест А');
     const { code, expiresAt } = await issueLinkCode(user.id);
 
-    expect(code).toMatch(/^[A-Z2-9]{8}$/);
+    // Five characters, and none of 0/O/1/I: the code is read off a screen and typed
+    // into a chat by hand, so the alphabet excludes the pairs that get misread.
+    expect(code).toMatch(/^[A-Z2-9]{5}$/);
+    expect(code).not.toMatch(/[01OI]/);
     expect(Date.parse(expiresAt)).toBeGreaterThan(Date.now());
   });
 
@@ -178,6 +181,20 @@ describe('issueLinkCode', () => {
 });
 
 describe('bindChatByCode', () => {
+  it('accepts the code as a person actually types it', async () => {
+    // Read off one screen and typed into another: lowercase from a phone keyboard,
+    // a stray dash, spaces from a copy-paste. None of these change which code was
+    // meant, and rejecting them looks like the code itself was wrong — which is
+    // indistinguishable, to the person holding the phone, from the app being broken.
+    const user = await ensureUser('Тест неохайний');
+    const { code } = await issueLinkCode(user.id);
+    const asTyped = ` ${code.slice(0, 2).toLowerCase()}-${code.slice(2)} `;
+
+    const bound = await bindChatByCode(asTyped, 'chat-messy');
+    expect(bound.id).toBe(user.id);
+    expect(bound.telegramChatId).toBe('chat-messy');
+  });
+
   it('attaches the chat and clears the code', async () => {
     const user = await ensureUser('Тест А');
     const { code } = await issueLinkCode(user.id);

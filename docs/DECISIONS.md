@@ -685,3 +685,43 @@ design specifies one placeholder at every size, so a half-photographed catalogue
 as a grid instead of a broken one. The mobile bottom nav is kept even though the
 design shows only a 1280px top bar — the shopping list is used one-handed in a shop
 (SPEC §7) and a thumb does not reach the top of a phone.
+
+---
+
+## 2026-08-05 — Telegram delivery: polling by default, not webhook
+
+**Decision.** `TELEGRAM_MODE` (`polling` | `webhook`, default `polling`). In polling mode
+the bot fetches its own updates from `instrumentation.ts`, alongside the in-process
+scheduler. The webhook route stays for public deployments, and `npm run bot:webhook`
+registers it; `npm run bot:doctor` reports what Telegram actually thinks.
+
+**Reason.** The binding never worked, and the failure was silent. Three causes compounded:
+`APP_BASE_URL` pointed at `localhost`, so Telegram had nowhere to deliver; nothing ever
+called `setWebhook` — the only occurrence in the repo was a curl command in a comment;
+and `TELEGRAM_WEBHOOK_SECRET` was unset, so the route answered 503 to every update
+anyway. A `/start` typed into the chat produced no reply, no error and no log line,
+which is indistinguishable from a wrong code.
+
+A webhook needs Telegram to reach the app over public HTTPS. SPEC §1's deployment target
+is a single service on a home machine, which has no public address — so the webhook-only
+design could never have worked there. Polling needs no inbound connectivity, no
+certificate and no shared secret.
+
+**Alternatives.** (a) Document the curl and a tunnel — rejected: it makes the documented
+default a setup that cannot work at home, and leaves the silent failure in place.
+(b) Start polling only when `APP_BASE_URL` looks private — rejected: inferring intent
+from a URL shape is the kind of cleverness that becomes impossible to debug; an explicit
+mode is one line of config.
+
+**Consequence.** Polling clears any registered webhook on start (`deleteWebhook` with
+`drop_pending_updates`), because Telegram refuses `getUpdates` while a webhook exists —
+so switching modes needs no manual step, and a stale backlog is not replayed against a
+fresh process. The bot now runs inside the web process, which the in-process scheduler
+had already established as this app's shape.
+
+**Also.** The binding code went from 8 characters to 5 (~33.5M combinations). Safe only
+because a code lives 15 minutes, is single-use, and is destroyed on redemption — an
+attacker gets one guess per issued code, not unlimited attempts against a standing
+secret. `bindChatByCode` now strips everything outside `[A-Z0-9]` rather than only
+trimming: the code is read off one screen and typed into another, so it arrives with
+stray spaces, dashes and lowercase, none of which change which code was meant.

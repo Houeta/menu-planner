@@ -20,4 +20,22 @@ export async function register(): Promise<void> {
     // A misconfigured scheduler must not stop the web UI from serving.
     console.error('Failed to start the in-process scheduler:', error);
   }
+
+  /*
+   * Telegram updates.
+   *
+   * In `polling` mode the bot fetches its own updates, which is the only thing that
+   * works without a public HTTPS address — see `bot/polling.ts`. In `webhook` mode
+   * nothing starts here: Telegram drives the route instead.
+   */
+  const { getEnv } = await import('@/lib/env');
+
+  if (getEnv().TELEGRAM_MODE === 'polling') {
+    const { startLongPolling } = await import('@/bot/polling');
+    try {
+      await startLongPolling();
+    } catch (error) {
+      console.error('Failed to start Telegram polling:', error);
+    }
+  }
 }

@@ -55,15 +55,18 @@ test('generate a menu, save it, and open the shopping list', async ({ page }) =>
 
   // Preview appears without saving anything.
   await expect(page.getByRole('heading', { name: /Прев/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/різних інгредієнтів/)).toBeVisible();
+  // The summary panel: the distinct-ingredient count is the number this screen is
+  // ultimately judged on, so its presence is what gets asserted.
+  await expect(page.getByText('інгредієнтів', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Зберегти' }).click();
+  await page.getByRole('button', { name: 'Зберегти меню' }).click();
 
   // Back on the week grid, with the plan rendered.
   await expect(page.getByRole('heading', { level: 1, name: 'Меню на тиждень' })).toBeVisible();
-  // Level 2 and exact: the day heading also carries a "сьогодні" badge.
+  // The panel names the day in full — "Сьогодні · середа, 5 серпня" — so this
+  // anchors on the prefix. Still level 2: the week's day headings are level 3.
   await expect(
-    page.getByRole('heading', { level: 2, name: 'Сьогодні', exact: true }),
+    page.getByRole('heading', { level: 2, name: /^Сьогодні · / }),
   ).toBeVisible();
 
   await page.getByRole('link', { name: 'Список покупок' }).click();
