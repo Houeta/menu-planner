@@ -12,69 +12,118 @@
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
 /*
- * Design tokens (SPEC §7 design brief).
+ * Design tokens — the "Organic" system from the Claude Design project.
  *
- * Palette: a fresh-market green with a citrus-zest accent. Deliberately NOT the
- * cream + contrast-serif + terracotta combination the brief forbids as the
- * default look of every AI-generated food app.
+ * This palette REPLACES the green/citrus one this file used to carry. SPEC §7
+ * forbade "крем + контрастний serif + терракота" as the default look of every
+ * AI-generated food app, and this is that combination; the reversal was requested
+ * explicitly and is recorded in docs/DECISIONS.md.
  *
- * `--leftover-*` is its own token family, not a tint of the primary: a meal
- * covered by leftovers is a distinct state the brief requires to read
- * differently from a normal slot at a glance.
+ * Values come from the system's own styles.css. Three roles are moved ONE STEP
+ * DARKER on the same ramp, because the system's own choices measure below WCAG AA
+ * and this app's e2e suite asserts AA on every text node:
  *
- * Contrast targets: body text and shopping-list rows clear WCAG AA against
- * their backgrounds, because the list is read on a phone in bright supermarket
- * lighting.
+ *   role            system            measured   used here       measured
+ *   link/accent     accent  #c67139     3.03:1   accent-700       5.72:1
+ *   primary button  bg on accent        3.03:1   bg on acc-700    5.72:1
+ *   small labels    neutral-600         3.61:1   neutral-700      5.53:1
+ *
+ * Same hue, same hierarchy, legible. The design doc's own <style> block already
+ * does exactly this for links, so it is the system's own correction, not a new idea.
  */
 :root {
   color-scheme: light;
-  --radius: 0.75rem;
+  --radius: 1.75rem; /* the system's --radius-lg: 28px */
 
-  --background: oklch(0.99 0.004 145);
-  --foreground: oklch(0.22 0.025 160);
+  /* — Organic ramps, verbatim, so component code can reach any step — */
+  --sand-100: #f9f4ed;
+  --sand-200: #eee7db;
+  --sand-300: #dcd3c4;
+  --sand-400: #c0b6a5;
+  --sand-500: #a19786;
+  --sand-600: #82796a;
+  --sand-700: #645c50;
+  --sand-800: #474238;
+  --sand-900: #2e2b25;
 
-  --card: oklch(1 0 0);
+  --clay-100: #fff2eb;
+  --clay-200: #ffe1d0;
+  --clay-300: #ffc6a5;
+  --clay-400: #f6a06b;
+  --clay-500: #d67f48;
+  --clay-600: #b2622d;
+  --clay-700: #8c491a;
+  --clay-800: #643312;
+  --clay-900: #402310;
+
+  --olive-100: #f0fae1;
+  --olive-200: #e1eecc;
+  --olive-300: #ccdbb2;
+  --olive-400: #aebf92;
+  --olive-500: #8fa073;
+  --olive-600: #728157;
+  --olive-700: #56633f;
+  --olive-800: #3d472b;
+  --olive-900: #272e1b;
+
+  /* — semantic roles — */
+  --background: #f5ead8;
+  --foreground: #201e1d;
+
+  --card: #ebddc5;
   --card-foreground: var(--foreground);
-  --popover: oklch(1 0 0);
+  --popover: #f9f4ed;
   --popover-foreground: var(--foreground);
 
-  --primary: oklch(0.48 0.115 155);
-  --primary-foreground: oklch(0.985 0.008 145);
+  /* accent-700, not accent — see the contrast note above. */
+  --primary: var(--clay-700);
+  --primary-foreground: #f5ead8;
 
-  --secondary: oklch(0.955 0.014 148);
-  --secondary-foreground: oklch(0.3 0.04 158);
+  --secondary: var(--sand-200);
+  --secondary-foreground: var(--sand-900);
 
-  --muted: oklch(0.96 0.008 150);
-  --muted-foreground: oklch(0.52 0.02 160);
+  --muted: var(--sand-200);
+  --muted-foreground: var(--sand-700);
 
-  --accent: oklch(0.86 0.165 96);
-  --accent-foreground: oklch(0.28 0.05 92);
+  --accent: var(--clay-200);
+  --accent-foreground: var(--clay-800);
 
-  --destructive: oklch(0.54 0.19 20);
-  --destructive-foreground: oklch(0.985 0.008 145);
-
-  --leftover: oklch(0.74 0.13 62);
-  --leftover-foreground: oklch(0.27 0.06 60);
-  --leftover-surface: oklch(0.965 0.03 75);
+  --destructive: #a3341c;
+  --destructive-foreground: #f5ead8;
 
   /*
-   * `--border` is DECORATIVE ONLY — dividers and card edges. At 1.27:1 against the
-   * background it is deliberately quiet, which WCAG permits for decoration.
+   * Leftovers are the system's SECOND accent — olive — not a tint of the first.
+   * A meal covered by leftovers is a distinct state the brief requires to read
+   * differently from a normal slot at a glance, and olive against terracotta does
+   * that without competing with it.
+   */
+  --leftover: var(--olive-500);
+  --leftover-foreground: var(--olive-800);
+  --leftover-surface: var(--olive-200);
+
+  /*
+   * `--border` is DECORATIVE ONLY — dividers and card edges. The system's
+   * `--color-divider` is ink at 16%, deliberately quiet, which WCAG permits for
+   * decoration.
    *
    * `--input` is for anything a person must aim at: field outlines, checkboxes,
-   * switches. Those are UI component boundaries and need 3:1 under WCAG 1.4.11;
-   * it previously shared the decorative value at 1.27:1. Now measured 3.51:1.
+   * switches. Those are UI component boundaries and need 3:1 under WCAG 1.4.11.
    * Do not collapse these two back into one value.
    */
-  --border: oklch(0.91 0.011 150);
-  --input: oklch(0.62 0.02 150);
-  --ring: oklch(0.48 0.115 155);
+  --border: color-mix(in srgb, #201e1d 16%, transparent);
+  --input: var(--sand-600);
+  --ring: var(--clay-700);
 
-  --chart-1: oklch(0.48 0.115 155);
-  --chart-2: oklch(0.86 0.165 96);
-  --chart-3: oklch(0.74 0.13 62);
-  --chart-4: oklch(0.58 0.13 220);
-  --chart-5: oklch(0.54 0.19 20);
+  /* Elevation, derived from the ground: soft ink-tinted shadows on a light theme. */
+  --shadow-organic-sm: 0 1px 2px color-mix(in srgb, #2e2b25 14%, transparent);
+  --shadow-organic-md: 0 3px 10px color-mix(in srgb, #2e2b25 16%, transparent);
+  --shadow-organic-lg: 0 12px 32px color-mix(in srgb, #2e2b25 22%, transparent);
+
+  --chart-1: var(--clay-500);
+  --chart-2: var(--olive-500);
+  --chart-3: var(--clay-300);
+  --chart-4: var(--sand-500);
+  --chart-5: var(--destructive);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -82,44 +131,50 @@
     /* Lets native controls and scrollbars follow the theme too. */
     color-scheme: dark;
 
-    --background: oklch(0.19 0.02 160);
-    --foreground: oklch(0.95 0.008 145);
+    /*
+     * Derived, not copied. The Organic system ships no dark palette — its
+     * styles.css only gestures at one — so this keeps the warm identity by
+     * inverting the ground through the sand ramp rather than inventing new hues.
+     *
+     * Lightness is FLIPPED for every role, never reused. Copying light values is
+     * what once put dark leftovers text on a dark surface at 1.32:1, hiding the one
+     * state the brief singles out as needing to read at a glance.
+     */
+    --background: #1b1917;
+    --foreground: #f5ead8;
 
-    --card: oklch(0.235 0.022 160);
+    --card: var(--sand-900);
     --card-foreground: var(--foreground);
-    --popover: oklch(0.235 0.022 160);
+    --popover: var(--sand-900);
     --popover-foreground: var(--foreground);
 
-    --primary: oklch(0.72 0.135 155);
-    --primary-foreground: oklch(0.19 0.03 160);
+    /* On a dark ground the accessible step runs the other way: 400, not 700. */
+    --primary: var(--clay-400);
+    --primary-foreground: #1b1917;
 
-    --secondary: oklch(0.29 0.028 158);
-    --secondary-foreground: oklch(0.93 0.012 148);
+    --secondary: var(--sand-800);
+    --secondary-foreground: var(--sand-100);
 
-    --muted: oklch(0.28 0.022 158);
-    --muted-foreground: oklch(0.72 0.018 155);
+    --muted: var(--sand-800);
+    --muted-foreground: var(--sand-400);
 
-    --accent: oklch(0.82 0.15 96);
-    --accent-foreground: oklch(0.22 0.04 92);
+    --accent: var(--clay-800);
+    --accent-foreground: var(--clay-200);
 
-    --destructive: oklch(0.65 0.18 22);
-    --destructive-foreground: oklch(0.19 0.03 160);
+    --destructive: #e0785c;
+    --destructive-foreground: #1b1917;
 
-    /*
-     * Lightness is FLIPPED relative to the light theme, not copied.
-     *
-     * Copying it put dark text on a dark surface at 1.32:1 — the leftovers state,
-     * which the brief singles out as needing to read at a glance, was invisible
-     * in dark mode. Now 10.13:1 on the surface, 13.53:1 on the background.
-     */
-    --leftover: oklch(0.78 0.12 64);
-    --leftover-foreground: oklch(0.9 0.07 72);
-    --leftover-surface: oklch(0.3 0.045 66);
+    --leftover: var(--olive-400);
+    --leftover-foreground: var(--olive-200);
+    --leftover-surface: var(--olive-900);
 
-    /* Decorative divider, then the 3:1 interactive boundary — see light theme. */
-    --border: oklch(0.33 0.024 158);
-    --input: oklch(0.54 0.03 158);
-    --ring: oklch(0.72 0.135 155);
+    --border: color-mix(in srgb, #f5ead8 18%, transparent);
+    --input: var(--sand-500);
+    --ring: var(--clay-400);
+
+    --shadow-organic-sm: 0 1px 2px color-mix(in srgb, #000 40%, transparent);
+    --shadow-organic-md: 0 3px 10px color-mix(in srgb, #000 45%, transparent);
+    --shadow-organic-lg: 0 12px 32px color-mix(in srgb, #000 55%, transparent);
   }
 }
 
@@ -152,14 +207,52 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
 
-  /* Both faces ship full Cyrillic including і, ї, є, ґ (SPEC §7). */
-  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-unbounded), var(--font-manrope), sans-serif;
+  /* Ramps, so a component can name a step directly: bg-olive-200, text-clay-700. */
+  --color-sand-100: var(--sand-100);
+  --color-sand-200: var(--sand-200);
+  --color-sand-300: var(--sand-300);
+  --color-sand-400: var(--sand-400);
+  --color-sand-500: var(--sand-500);
+  --color-sand-600: var(--sand-600);
+  --color-sand-700: var(--sand-700);
+  --color-sand-800: var(--sand-800);
+  --color-sand-900: var(--sand-900);
+  --color-clay-100: var(--clay-100);
+  --color-clay-200: var(--clay-200);
+  --color-clay-300: var(--clay-300);
+  --color-clay-400: var(--clay-400);
+  --color-clay-500: var(--clay-500);
+  --color-clay-600: var(--clay-600);
+  --color-clay-700: var(--clay-700);
+  --color-clay-800: var(--clay-800);
+  --color-clay-900: var(--clay-900);
+  --color-olive-100: var(--olive-100);
+  --color-olive-200: var(--olive-200);
+  --color-olive-300: var(--olive-300);
+  --color-olive-400: var(--olive-400);
+  --color-olive-500: var(--olive-500);
+  --color-olive-600: var(--olive-600);
+  --color-olive-700: var(--olive-700);
+  --color-olive-800: var(--olive-800);
+  --color-olive-900: var(--olive-900);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  /*
+   * Caprasimo and Figtree — the system's own faces — ship no Cyrillic at all, so
+   * Ukrainian copy would silently fall back to a system font and lose the display
+   * voice entirely. The design doc substitutes Nunito 800 + Manrope for exactly
+   * this reason, and that substitution is followed here.
+   */
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-nunito), var(--font-manrope), sans-serif;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 1rem;
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) * 1.15);
+
+  --shadow-sm: var(--shadow-organic-sm);
+  --shadow-md: var(--shadow-organic-md);
+  --shadow-lg: var(--shadow-organic-lg);
 }
 
 @layer base {
@@ -172,6 +265,16 @@
     font-feature-settings: 'cv11', 'ss01';
     /* Ukrainian copy is long; avoid ragged single words on narrow screens. */
     text-wrap: pretty;
+  }
+
+  /*
+   * The system sets display type at one weight — 800 for the Cyrillic substitute —
+   * so it rides with the family instead of every call site remembering a weight.
+   */
+  .font-display {
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    line-height: 1.12;
   }
 
   /* Focus must stay visible: the app is fully keyboard-operable (SPEC §13 M3). */
@@ -188,6 +291,29 @@
       min-height: 2.75rem;
     }
   }
+}
+
+/*
+ * The system's "rounded frame": everything softens, small controls go pill. Offered
+ * as a utility rather than an element selector so the shadcn components keep their
+ * own composition and opt in where the design shows a pill.
+ */
+@utility pill {
+  border-radius: 999px;
+}
+
+/*
+ * Dish-photo placeholder — the design's `.ph`.
+ *
+ * A dish with no photo is drawn, not skipped: the design specifies one placeholder
+ * used at every size, so a catalogue of half-photographed dishes still reads as a
+ * grid rather than as a broken one.
+ */
+@utility dish-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--olive-200);
+  color: var(--olive-700);
 }
 
 @media (prefers-reduced-motion: reduce) {

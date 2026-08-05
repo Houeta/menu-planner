@@ -202,6 +202,8 @@ export function WeekGrid({
     );
   }
 
+  const leftoverSlots = slots.filter((slot) => slot.coveredBySlotId !== null).length;
+
   return (
     <section aria-label="Меню на тиждень" className="flex flex-col gap-3">
       {dates.map((date) => {
@@ -215,6 +217,12 @@ export function WeekGrid({
         const isDayComplete = daySlots.every(
           (slot) => slot?.dish == null || computeDishKcal(slot.dish).isComplete,
         );
+        // Reheated rather than cooked, so the bar can show what the day costs in
+        // kitchen work and not only in calories.
+        const leftoverKcal = daySlots.reduce((sum, slot) => {
+          if (slot?.dish == null || slot.coveredBySlotId === null) return sum;
+          return sum + (computeDishKcal(slot.dish).perServing ?? 0);
+        }, 0);
 
         return (
           <article
@@ -245,6 +253,7 @@ export function WeekGrid({
                   total={dayTotal}
                   band={kcalTarget}
                   isComplete={isDayComplete}
+                  leftoverKcal={leftoverKcal}
                   people={people}
                 />
               )}
@@ -274,6 +283,25 @@ export function WeekGrid({
           </article>
         );
       })}
+
+      {/* The design's legend. Worth the row: the olive surfaces mean something
+          specific, and a swatch says it once instead of every slot repeating it. */}
+      {leftoverSlots > 0 && (
+        <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="size-2.5 rounded-[3px] bg-leftover-surface ring-1 ring-leftover/60"
+            />
+            залишки — тільки розігріти
+          </span>
+          <span>
+            {leftoverSlots}{' '}
+            {leftoverSlots === 1 ? 'прийом' : leftoverSlots < 5 ? 'прийоми' : 'прийомів'} їжі
+            без готування
+          </span>
+        </p>
+      )}
     </section>
   );
 }

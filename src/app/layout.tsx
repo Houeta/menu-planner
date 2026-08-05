@@ -1,13 +1,18 @@
 import type { Metadata, Viewport } from 'next';
-import { Manrope, Unbounded } from 'next/font/google';
+import { Manrope, Nunito } from 'next/font/google';
 
 import { SiteNav } from '@/components/site-nav';
 
 import './globals.css';
 
 /**
- * Typeface pair chosen for complete Cyrillic coverage (і, ї, є, ґ) per the
- * SPEC §7 brief: Unbounded for display, Manrope for body text.
+ * Typeface pair for the Organic design system, both with complete Cyrillic
+ * coverage (і, ї, є, ґ).
+ *
+ * The system's own faces are Caprasimo and Figtree, and NEITHER ships Cyrillic —
+ * Ukrainian copy set in them falls back to a system font and loses the display
+ * voice entirely. The design doc substitutes Nunito 800 + Manrope for that reason
+ * and says so in a comment; this follows it rather than re-deciding.
  */
 const manrope = Manrope({
   subsets: ['latin', 'cyrillic'],
@@ -15,11 +20,11 @@ const manrope = Manrope({
   display: 'swap',
 });
 
-const unbounded = Unbounded({
+const nunito = Nunito({
   subsets: ['latin', 'cyrillic'],
-  variable: '--font-unbounded',
+  variable: '--font-nunito',
   display: 'swap',
-  weight: ['500', '700'],
+  weight: ['700', '800'],
 });
 
 export const metadata: Metadata = {
@@ -36,8 +41,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Mobile-first is the primary case, not an adaptation (SPEC §7).
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f7fbf6' },
-    { media: '(prefers-color-scheme: dark)', color: '#101c17' },
+    { media: '(prefers-color-scheme: light)', color: '#f5ead8' },
+    { media: '(prefers-color-scheme: dark)', color: '#1b1917' },
   ],
 };
 
@@ -45,7 +50,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="uk" className={`${manrope.variable} ${unbounded.variable}`}>
+    <html lang="uk" className={`${manrope.variable} ${nunito.variable}`}>
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
         <SiteNav />
         {children}

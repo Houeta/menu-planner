@@ -26,6 +26,8 @@ export type KcalDayReadoutProps = {
   readonly band: KcalBand;
   /** False when a dish that day has unknown calories, making `total` a lower bound. */
   readonly isComplete?: boolean;
+  /** Part of `total` that is reheated rather than cooked; drawn as its own segment. */
+  readonly leftoverKcal?: number;
   readonly people: readonly PersonKcalBand[];
   readonly className?: string;
 };
@@ -45,6 +47,7 @@ export function KcalDayReadout({
   total,
   band,
   isComplete = true,
+  leftoverKcal = 0,
   people,
   className,
 }: KcalDayReadoutProps) {
@@ -68,7 +71,13 @@ export function KcalDayReadout({
         </span>
       </div>
 
-      <KcalMeter total={total} min={band.min} max={band.max} isComplete={isComplete} />
+      <KcalMeter
+        total={total}
+        min={band.min}
+        max={band.max}
+        leftoverKcal={leftoverKcal}
+        isComplete={isComplete}
+      />
 
       {hasDistinctTargets && (
         <p className="text-xs tabular-nums text-muted-foreground">

@@ -426,16 +426,8 @@ export function DishForm() {
         <h2 className="font-display text-sm font-medium">Фото страви</h2>
 
         <div className="flex items-start gap-3">
-          {imageUrl.trim() === '' ? (
-            <div
-              aria-hidden="true"
-              className="flex size-20 shrink-0 items-center justify-center rounded-lg border border-dashed border-input text-xs text-muted-foreground"
-            >
-              нема фото
-            </div>
-          ) : (
-            <DishImage src={imageUrl.trim()} size="md" />
-          )}
+          {/* Draws the design's placeholder when empty, so this needs no branch. */}
+          <DishImage src={imageUrl.trim() === '' ? null : imageUrl.trim()} size="md" />
 
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <Label htmlFor="dish-image-url">Посилання на фото</Label>

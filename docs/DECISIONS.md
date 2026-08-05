@@ -631,3 +631,57 @@ but every write failed with `SQLITE_READONLY`, surfacing as a generic "Щось 
 file; the image change cannot repair it, so `README.md` documents the one-off
 `chown`. Migrations now fail loudly on such a volume instead of leaving the app
 silently read-only.
+
+---
+
+## 2026-08-05 — The "Organic" design system, and three steps darker for AA
+
+**Decision.** The palette, typography and geometry now come from the Organic design
+system authored in Claude Design (project `a60793c0`). Its `styles.css` is the source:
+cream `#f5ead8` ground, `#ebddc5` surfaces, terracotta `#c67139` accent, olive
+`#7a8a5e` second accent, three 100–900 ramps, 8/16/28 px radii with pills for
+controls, ink-tinted elevation. Mapped onto this app's existing semantic tokens
+(`--primary`, `--muted-foreground`, `--leftover-*`, …) so every component adopted it
+without being touched; the ramps are also exposed as `sand-*`, `clay-*`, `olive-*`
+for components that need a specific step.
+
+**Reason.** It was designed and requested by the project owner. That directly
+reverses SPEC §7, which forbade exactly this combination as the default look of every
+AI-generated food app — see the annotation there. The prohibition's reasoning still
+holds for a palette an agent picks unprompted; it does not bind a human who picked
+one deliberately.
+
+**Three deviations, all one step darker on the same ramp**, because the system's own
+choices measure below WCAG AA and this app's e2e suite asserts AA on every text node:
+
+| role | system | measured | used here | measured |
+|---|---|---|---|---|
+| links, accent text | `accent` `#c67139` | 3.03:1 | `accent-700` | 5.72:1 |
+| primary button label | `bg` on `accent` | 3.03:1 | `bg` on `accent-700` | 5.72:1 |
+| small uppercase labels | `neutral-600` | 3.61:1 | `neutral-700` | 5.53:1 |
+
+The design doc's own `<style>` block already overrides links to `accent-700`, so this
+is the system correcting itself rather than a new opinion. Hue and hierarchy are
+unchanged; only lightness moves.
+
+**Alternatives.** (a) Ship the system's values as-is — rejected: the contrast audit is
+a measured gate the project already holds, and a 14px button label at 3.03:1 fails it
+for sighted users in a bright kitchen, which is the exact reading condition SPEC §7
+names. (b) Enlarge button type to reach the large-text threshold (18.66px bold) —
+rejected: it would distort the design's type scale to rescue one colour.
+
+**Fonts.** Caprasimo and Figtree ship no Cyrillic at all, so Ukrainian copy set in
+them silently falls back to a system font and loses the display voice. The design doc
+substitutes Nunito 800 + Manrope and says why; that substitution is followed.
+
+**Dark mode.** The system ships no dark palette — its `styles.css` only gestures at
+one. Rather than drop a working, audited feature, dark is derived by inverting the
+ground through the sand ramp and flipping every role's lightness, keeping the warm
+identity. On a dark ground the accessible accent step runs the other way: `clay-400`,
+not `clay-700`.
+
+**Consequence.** `DishImage` no longer returns `null` for a dish without a photo: the
+design specifies one placeholder at every size, so a half-photographed catalogue reads
+as a grid instead of a broken one. The mobile bottom nav is kept even though the
+design shows only a 1280px top bar — the shopping list is used one-handed in a shop
+(SPEC §7) and a thumb does not reach the top of a phone.
