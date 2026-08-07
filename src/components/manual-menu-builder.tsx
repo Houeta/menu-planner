@@ -22,7 +22,13 @@ import {
   type SlotCandidate,
 } from '@/domain/manual';
 import type { MealType } from '@/domain/types';
-import { MEAL_TYPE_LABELS, WEEKDAY_SHORT_LABELS, formatCookTime } from '@/lib/labels';
+import {
+  MEAL_TYPE_LABELS,
+  WEEKDAY_SHORT_LABELS,
+  formatCookTime,
+  formatDayMonth,
+  formatLongDate,
+} from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
 /**
@@ -213,7 +219,7 @@ export function ManualMenuBuilder({
             <li key={date} className="rounded-xl border border-border bg-card p-3">
               <div className="mb-2 flex flex-col gap-1">
                 <span className="font-display text-sm font-medium text-muted-foreground">
-                  {WEEKDAY_SHORT_LABELS[dayIndex] ?? ''} {Number(date.slice(8, 10))}
+                  {WEEKDAY_SHORT_LABELS[dayIndex] ?? ''} {formatDayMonth(date)}
                 </span>
                 {/* The bar item 7 asks for: it fills against the min/max entered in
                     the form above, and moves the moment a dish is chosen. */}
@@ -332,8 +338,10 @@ function CandidatePicker({
   return (
     <div className="rounded-xl border border-primary/40 bg-card p-3">
       <div className="mb-3 flex items-baseline justify-between gap-2">
+        {/* Spelled out in full here: the picker covers the grid, so the day it is
+            about is no longer on screen to infer from. */}
         <h3 className="font-display text-sm font-medium">
-          {MEAL_TYPE_LABELS[mealType]} · {Number(date.slice(8, 10))}
+          {MEAL_TYPE_LABELS[mealType]} · {formatLongDate(date)}
         </h3>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={() => onChoose(null)}>

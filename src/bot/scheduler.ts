@@ -1,3 +1,4 @@
+import type { InlineKeyboard } from 'grammy';
 import { schedule, type ScheduledTask } from 'node-cron';
 
 import { addDays, startOfNextWeek, startOfWeek } from '@/domain/dates';
@@ -21,8 +22,9 @@ import {
   listMenus,
 } from '@/services/menus';
 import { listBoundUsers } from '@/services/users';
-import { approvalKeyboard, getBot, isBotConfigured } from './bot';
+import { approvalKeyboard, getBot, isBotConfigured, recipeKeyboard } from './bot';
 import * as messages from './messages';
+import { sendDishMessage } from './photos';
 
 /**
  * The scheduler (SPEC §9).
@@ -71,13 +73,34 @@ function plannedMealTypes(slots: readonly MenuSlotWithDish[]): readonly MealType
   );
 }
 
-async function send(chatId: string, text: string, keyboard?: ReturnType<typeof approvalKeyboard>): Promise<void> {
+async function send(
+  chatId: string,
+  text: string,
+  keyboard?: InlineKeyboard,
+): Promise<void> {
   const bot = await getBot();
   await bot.api.sendMessage(chatId, text, {
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
     ...(keyboard === undefined ? {} : { reply_markup: keyboard }),
   });
+}
+
+/**
+ * Sends a view that did not fit in one message, buttons on the last part.
+ *
+ * A week of menu can exceed Telegram's 4096-character limit, and an over-long
+ * message is refused rather than trimmed — so the proposal arrives in parts, with
+ * «Підходить» underneath the final one where it can be seen.
+ */
+async function sendAll(
+  chatId: string,
+  chunks: readonly string[],
+  keyboard?: InlineKeyboard,
+): Promise<void> {
+  for (const [index, chunk] of chunks.entries()) {
+    await send(chatId, chunk, index === chunks.length - 1 ? keyboard : undefined);
+  }
 }
 
 /**
@@ -146,7 +169,7 @@ export async function runTick(now: Date = new Date()): Promise<TickReport> {
 
       if (canSend) {
         for (const recipient of recipients) {
-          await send(
+          await sendAll(
             recipient.chatId,
             messages.weeklyPlanProposal(menu.weekStart, menu.slots, menu.kcalByDate),
             approvalKeyboard(menu.id),
@@ -197,7 +220,16 @@ export async function runTick(now: Date = new Date()): Promise<TickReport> {
           : sourceDateById.get(slot.coveredBySlotId) ?? null;
 
       try {
-        await send(reminder.chatId, messages.mealReminder(slot, sourceDate));
+        // A reminder with a picture of the dish is sent as a photo, not as text
+        // with a file attached — see `bot/photos.ts` for why the bytes travel with
+        // the message instead of a URL pointing back at this app.
+        const bot = await getBot();
+        await sendDishMessage(
+          bot.api,
+          reminder.chatId,
+          messages.mealReminder(slot, sourceDate),
+          { imageUrl: slot.dish?.imageUrl ?? null, replyMarkup: recipeKeyboard(slot.dish) },
+        );
         mealRemindersSent += 1;
       } catch (error) {
         console.error('Meal reminder failed:', error);

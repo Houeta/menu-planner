@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { getDb } from '@/db/client';
 import { DISH_WITH, hydrateDish } from '@/db/hydrate';
-import { dishIngredients, dishes, ratings } from '@/db/schema';
+import { dishIngredients, dishes, menuSlots, ratings } from '@/db/schema';
 import { SUGGESTION_THRESHOLD, normalizeName, similarity } from '@/domain/fuzzy';
 import { computeDishKcal, type DishKcal } from '@/domain/kcal';
 import type { Dish, DishWithIngredients, MealType, Rating } from '@/domain/types';
@@ -292,6 +292,50 @@ export async function setDishArchived(id: number, isArchived: boolean): Promise<
 
   if (row === undefined) throw dishNotFound(id);
   return row;
+}
+
+/**
+ * Removes a dish for good, together with the references that would block it.
+ *
+ * Archiving stays the default because it keeps past weeks readable; this exists
+ * for the other case — a dish typed in by mistake or a duplicate that would
+ * otherwise sit in the catalogue forever, because an archived dish is still
+ * offered by every picker that lists the archive.
+ *
+ * The clean-up is not optional. `menu_slots.dish_id` has no cascade and foreign
+ * keys are enforced (`db/client.ts`), so a bare DELETE fails. Emptying those slots
+ * is not enough either: a leftovers slot points at the slot that cooks the dish via
+ * `covered_by_slot_id`, and once that source cooks nothing the leftovers slot claims
+ * to be covered by an empty meal — SPEC §6 then keeps its ingredients out of the
+ * shopping list forever. So both columns are cleared in the same transaction, and
+ * the whole thing rolls back if any step fails.
+ */
+export async function deleteDish(id: number): Promise<Dish> {
+  const { dish } = await requireDishById(id);
+  const db = await getDb();
+
+  await db.transaction(async (tx) => {
+    const cooking = await tx
+      .select({ id: menuSlots.id })
+      .from(menuSlots)
+      .where(eq(menuSlots.dishId, id));
+    const emptiedSlotIds = cooking.map((slot) => slot.id);
+
+    if (emptiedSlotIds.length > 0) {
+      await tx
+        .update(menuSlots)
+        .set({ coveredBySlotId: null })
+        .where(inArray(menuSlots.coveredBySlotId, emptiedSlotIds));
+
+      await tx.update(menuSlots).set({ dishId: null }).where(eq(menuSlots.dishId, id));
+    }
+
+    // `dish_ingredients` and `ratings` cascade; `menu_template_slots.dish_id` is
+    // ON DELETE SET NULL. Only `menu_slots` needed hand-holding.
+    await tx.delete(dishes).where(eq(dishes.id, id));
+  });
+
+  return dish;
 }
 
 /** Meal types actually present in the catalogue, for filter chips. */

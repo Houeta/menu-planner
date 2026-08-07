@@ -11,7 +11,13 @@ import {
   type MenuSlotWithDish,
   type MenuStatus,
 } from '@/domain/types';
-import { MEAL_TYPE_LABELS, formatCookTime } from '@/lib/labels';
+import {
+  MEAL_TYPE_LABELS,
+  formatCookTime,
+  formatDayMonth,
+  formatLongDate,
+  pluralizeServings,
+} from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
 /**
@@ -31,22 +37,6 @@ const STATUS_LABELS: Readonly<Record<MenuStatus, string>> = {
   approved: 'погоджено',
   archived: 'в архіві',
 };
-
-/**
- * "понеділок, 10 серпня".
- *
- * Local to this component because it is the only place a full date is spelled out —
- * everywhere else uses the short weekday. `uk-UA` puts the month in the genitive,
- * which is what Ukrainian needs after a day number.
- */
-function formatLongDate(date: IsoDate): string {
-  return new Intl.DateTimeFormat('uk-UA', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(`${date}T00:00:00Z`));
-}
 
 export type TodayPanelProps = {
   readonly date: IsoDate;
@@ -139,16 +129,14 @@ export function TodayPanel({
                       {isLeftover ? (
                         <>
                           залишки
-                          {sourceDate === null
-                            ? ''
-                            : ` від ${Number(sourceDate.slice(8, 10))}-го`}{' '}
+                          {sourceDate === null ? '' : ` від ${formatDayMonth(sourceDate)}`}{' '}
                           · тільки розігріти
                         </>
                       ) : (
                         <>
                           {formatCookTime(slot.dish.cookTimeMin)}
                           {kcal?.perServing != null && <> · {Math.round(kcal.perServing)} ккал</>}
-                          {slot.servings > 2 && <> · {slot.servings} порцій</>}
+                          {slot.servings > 2 && <> · {pluralizeServings(slot.servings)}</>}
                         </>
                       )}
                     </span>

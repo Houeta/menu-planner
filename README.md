@@ -203,12 +203,34 @@ date arithmetic, so daylight-saving transitions cannot shift a reminder.
 ## Configuration
 
 Every setting is an environment variable; see [`.env.example`](.env.example) for
-the full list with comments. Authentication follows SPEC §10: trust a reverse
-proxy header in production (`AUTH_MODE=proxy`), a shared passphrase if there is
-no proxy, or `AUTH_MODE=dev` with `DEV_USER` locally. The MCP endpoint and the
-Telegram webhook use their own bearer tokens rather than sessions.
+the full list with comments.
 
-Never commit `.env`, the bot token, or the MCP and cron bearer tokens.
+### Authentication
+
+Three modes, per SPEC §10:
+
+| `AUTH_MODE` | Identity comes from | Use it when |
+| --- | --- | --- |
+| `proxy` | the `AUTH_PROXY_HEADER` set by oauth2-proxy, Authelia or similar | something already authenticates in front of the app |
+| `passphrase` | `/login`: pick who you are, then type the shared `AUTH_PASSPHRASE` | the container is published on a domain with nothing in front of it |
+| `dev` | `DEV_USER`, or the first seeded user | local development only |
+
+`passphrase` needs both `AUTH_PASSPHRASE` and `AUTH_SESSION_SECRET`
+(`openssl rand -hex 32`); the app refuses to start without them rather than
+serving a form nobody can satisfy. The session is an HMAC-signed cookie valid for
+90 days, and `src/middleware.ts` redirects every unauthenticated request to
+`/login` — including uploaded dish photos, which is why the Telegram bot reads
+those files from disk instead of fetching its own URL.
+
+Choosing an identity is not ceremony: ratings and menu approvals are attributed to
+whoever is signed in, so the two people have to be distinguishable even though the
+secret is shared.
+
+The MCP endpoint, the Telegram webhook and the cron tick carry their own bearer
+tokens rather than sessions, and the middleware exempts their paths.
+
+Never commit `.env`, the bot token, the session secret, or the MCP and cron bearer
+tokens.
 
 ## Milestones
 

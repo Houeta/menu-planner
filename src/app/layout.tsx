@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { Manrope, Nunito } from 'next/font/google';
+import { cookies } from 'next/headers';
 
 import { SiteNav } from '@/components/site-nav';
+import { getCurrentUser, isSessionAuthEnabled } from '@/lib/auth';
+import { THEME_COOKIE, themeFromCookie } from '@/lib/theme';
 
 import './globals.css';
 
@@ -36,23 +39,47 @@ export const metadata: Metadata = {
   applicationName: 'Меню на тиждень',
 };
 
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  // Mobile-first is the primary case, not an adaptation (SPEC §7).
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f5ead8' },
-    { media: '(prefers-color-scheme: dark)', color: '#1b1917' },
-  ],
-};
+/**
+ * The browser chrome follows the CHOSEN theme, not the OS.
+ *
+ * A `prefers-color-scheme` pair here would tint the address bar dark while the page
+ * below it stayed cream — and a single hardcoded colour has the same problem in
+ * reverse for anyone who turns the toggle on. The cookie is the only thing that
+ * knows, so this has to be computed per request like the palette itself.
+ */
+export async function generateViewport(): Promise<Viewport> {
+  const theme = themeFromCookie((await cookies()).get(THEME_COOKIE)?.value);
 
-export default function RootLayout({
+  return {
+    width: 'device-width',
+    initialScale: 1,
+    themeColor: theme === 'dark' ? '#1f1c18' : '#f7ecd9',
+  };
+}
+
+/**
+ * The palette and the signed-in person are both per-request state, so the root
+ * layout is dynamic. Reading them here rather than in each page is what lets
+ * `<html data-theme>` be correct on the very first paint.
+ */
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const [cookieStore, user] = await Promise.all([cookies(), getCurrentUser()]);
+  const theme = themeFromCookie(cookieStore.get(THEME_COOKIE)?.value);
+
   return (
-    <html lang="uk" className={`${manrope.variable} ${nunito.variable}`}>
+    <html
+      lang="uk"
+      data-theme={theme}
+      className={`${manrope.variable} ${nunito.variable}`}
+    >
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
-        <SiteNav />
+        <SiteNav
+          theme={theme}
+          userName={user?.name ?? null}
+          canSignOut={isSessionAuthEnabled()}
+        />
         {children}
       </body>
     </html>

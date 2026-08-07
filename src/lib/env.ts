@@ -27,6 +27,9 @@ export const TELEGRAM_MODES = ['polling', 'webhook'] as const;
 /** 'HH:MM', 24-hour. */
 const WALL_CLOCK_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+/** `openssl rand -hex 32` gives 64 characters; anything shorter is a placeholder. */
+export const MIN_SESSION_SECRET_LENGTH = 16;
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default(DEFAULT_DATABASE_URL),
 
@@ -82,7 +85,39 @@ const envSchema = z.object({
     .string()
     .regex(WALL_CLOCK_PATTERN, 'Час має бути у форматі ГГ:ХХ')
     .default('21:00'),
-});
+})
+  /*
+   * Passphrase mode needs both of its secrets, and needs them at BOOT.
+   *
+   * Failing here rather than at the first request is the whole point: a container
+   * published on a domain with `AUTH_MODE=passphrase` and an empty passphrase would
+   * otherwise start happily and serve a login form that can never be satisfied —
+   * or, worse, a future refactor could read the blank as "no passphrase required".
+   */
+  .superRefine((env, ctx) => {
+    if (env.AUTH_MODE !== 'passphrase') return;
+
+    if (env.AUTH_PASSPHRASE === undefined || env.AUTH_PASSPHRASE.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTH_PASSPHRASE'],
+        message: 'must be set when AUTH_MODE=passphrase',
+      });
+    }
+
+    if (
+      env.AUTH_SESSION_SECRET === undefined ||
+      env.AUTH_SESSION_SECRET.length < MIN_SESSION_SECRET_LENGTH
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTH_SESSION_SECRET'],
+        message:
+          `must be at least ${MIN_SESSION_SECRET_LENGTH} characters when ` +
+          'AUTH_MODE=passphrase (openssl rand -hex 32)',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

@@ -304,32 +304,59 @@ test.describe('tap targets', () => {
   });
 });
 
+/**
+ * Selects the palette the way the application now does.
+ *
+ * `page.emulateMedia({ colorScheme })` used to be the switch and no longer is: the
+ * palette comes from the `mp_theme` cookie, read on the SERVER and stamped onto
+ * `<html data-theme>`, so the OS preference has no say. Emulating the media query
+ * here would leave every "dark" run below silently auditing the light theme and
+ * passing for the wrong reason — the exact failure mode that once let dark-mode
+ * leftovers text ship at 1.32:1.
+ *
+ * The cookie must be set BEFORE navigating, because the attribute is server-rendered.
+ */
+async function useTheme(
+  page: Page,
+  baseURL: string | undefined,
+  theme: 'light' | 'dark',
+): Promise<void> {
+  await page
+    .context()
+    .addCookies([
+      { name: 'mp_theme', value: theme, url: baseURL ?? 'http://127.0.0.1:3100' },
+    ]);
+}
+
 test.describe('contrast', () => {
   test.use({ viewport: MOBILE });
 
-  /**
-   * Dark mode is driven purely by `prefers-color-scheme`, so this has to hold or
-   * every "dark" assertion below would silently re-test the light theme and pass
-   * for the wrong reason. The `.dark` class variant shadcn ships was dead code —
-   * nothing applied it — which is exactly how the dark palette went unrendered and
-   * its 1.32:1 leftovers text went unnoticed.
-   */
-  test('the dark palette actually renders', async ({ page }) => {
-    const backgroundFor = async (scheme: 'light' | 'dark'): Promise<string> => {
-      await page.emulateMedia({ colorScheme: scheme });
+  test('the theme cookie, not the OS, chooses the palette', async ({ page, baseURL }) => {
+    const backgroundNow = async (): Promise<string> => {
       await page.goto('/');
       return page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     };
 
-    const light = await backgroundFor('light');
-    const dark = await backgroundFor('dark');
+    await useTheme(page, baseURL, 'light');
+    const light = await backgroundNow();
 
+    await useTheme(page, baseURL, 'dark');
+    const dark = await backgroundNow();
+
+    // The dark palette has to actually render, or every dark audit below is vacuous.
     expect(dark).not.toBe(light);
+
+    // And the OS must not be able to override the choice: cream stays cream on a
+    // phone set to dark, which is the whole point of making dark an explicit opt-in.
+    await useTheme(page, baseURL, 'light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    expect(await backgroundNow()).toBe(light);
+    await page.emulateMedia({ colorScheme: null });
   });
 
-  for (const scheme of ['light', 'dark'] as const) {
-    test(`text meets WCAG AA on the week grid — ${scheme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme });
+  for (const theme of ['light', 'dark'] as const) {
+    test(`text meets WCAG AA on the week grid — ${theme}`, async ({ page, baseURL }) => {
+      await useTheme(page, baseURL, theme);
       await page.goto('/');
 
       const audit = await auditContrast(page);
@@ -342,22 +369,28 @@ test.describe('contrast', () => {
      * Without this the app's most colour-dense layout — seven columns of olive
      * leftover cells and dashed empty ones — would ship unmeasured.
      */
-    test(`text meets WCAG AA on the week matrix at 1280 — ${scheme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme });
+    test(`text meets WCAG AA on the week matrix at 1280 — ${theme}`, async ({
+      page,
+      baseURL,
+    }) => {
+      await useTheme(page, baseURL, theme);
       await page.setViewportSize({ width: 1280, height: 1000 });
       await page.goto('/');
-      await expect(page.getByRole('region', { name: 'Тиждень' })).toBeVisible();
+      // Substring: the section is now titled with its date range, "Тиждень 3–9 серпня".
+      await expect(page.getByRole('region', { name: /Тиждень/ })).toBeVisible();
 
       const audit = await auditContrast(page);
       expect(audit.examined).toBeGreaterThan(20);
       expect(audit.failures).toEqual([]);
     });
 
-    test(`text meets WCAG AA on the shopping list — ${scheme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme });
+    test(`text meets WCAG AA on the shopping list — ${theme}`, async ({ page, baseURL }) => {
+      await useTheme(page, baseURL, theme);
       await page.goto('/');
       await page.getByRole('link', { name: 'Список покупок' }).click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Список покупок' })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Список покупок' }),
+      ).toBeVisible();
 
       const audit = await auditContrast(page);
       expect(audit.examined).toBeGreaterThan(20);

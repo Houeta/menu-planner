@@ -2,14 +2,15 @@
 @import 'tw-animate-css';
 
 /*
- * Dark mode follows the operating system.
+ * Dark mode is opt-in, not inherited from the operating system.
  *
- * The class-based variant shadcn ships by default was dead code here: nothing in
- * the app ever added a `.dark` class, so the entire dark palette never rendered.
- * A household app for two people does not need a theme toggle and the state it
- * would have to persist — honouring the OS preference is the whole requirement.
+ * Following `prefers-color-scheme` meant that a phone left on system-dark — which
+ * most are — rendered an app whose entire design is a cream one. The cream palette
+ * IS the product; the dark ramp is an accommodation. So cream is the default for
+ * everyone, and `data-theme="dark"` is written by the toggle in the nav and read
+ * back on the server (see `src/lib/theme.ts`) so there is no flash on load.
  */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /*
  * Design tokens — the "Organic" system from the Claude Design project.
@@ -67,22 +68,30 @@
   --olive-900: #272e1b;
 
   /* — semantic roles — */
-  --background: #f5ead8;
+  /*
+   * The ground is cream and the cards sit LIGHTER than it, not darker.
+   *
+   * They used to be the other way round (#ebddc5 cards on a #f5ead8 ground), which
+   * is what made the whole app read as dim: every panel on the page was the
+   * murkiest thing on it. Paper on a table, not holes in it.
+   */
+  --background: #f7ecd9;
   --foreground: #201e1d;
 
-  --card: #ebddc5;
+  --card: #fffaf2;
   --card-foreground: var(--foreground);
-  --popover: #f9f4ed;
+  --popover: #fffaf2;
   --popover-foreground: var(--foreground);
 
   /* accent-700, not accent — see the contrast note above. */
   --primary: var(--clay-700);
   --primary-foreground: #f5ead8;
 
-  --secondary: var(--sand-200);
+  /* Warmed one step towards the clay ramp so hover states stay cream, not grey. */
+  --secondary: #f0e4cf;
   --secondary-foreground: var(--sand-900);
 
-  --muted: var(--sand-200);
+  --muted: #f0e4cf;
   --muted-foreground: var(--sand-700);
 
   --accent: var(--clay-200);
@@ -126,56 +135,61 @@
   --chart-5: var(--destructive);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* Lets native controls and scrollbars follow the theme too. */
-    color-scheme: dark;
+/*
+ * The opt-in dark palette.
+ *
+ * Attribute-scoped rather than media-scoped: the person asked for it explicitly by
+ * pressing the toggle, and nothing about the operating system should be able to
+ * turn it on behind their back.
+ */
+:root[data-theme='dark'] {
+  /* Lets native controls and scrollbars follow the theme too. */
+  color-scheme: dark;
 
-    /*
-     * Derived, not copied. The Organic system ships no dark palette — its
-     * styles.css only gestures at one — so this keeps the warm identity by
-     * inverting the ground through the sand ramp rather than inventing new hues.
-     *
-     * Lightness is FLIPPED for every role, never reused. Copying light values is
-     * what once put dark leftovers text on a dark surface at 1.32:1, hiding the one
-     * state the brief singles out as needing to read at a glance.
-     */
-    --background: #1b1917;
-    --foreground: #f5ead8;
+  /*
+   * Derived, not copied. The Organic system ships no dark palette — its styles.css
+   * only gestures at one — so this keeps the warm identity by inverting the ground
+   * through the sand ramp rather than inventing new hues.
+   *
+   * Lightness is FLIPPED for every role, never reused. Copying light values is what
+   * once put dark leftovers text on a dark surface at 1.32:1, hiding the one state
+   * the brief singles out as needing to read at a glance.
+   */
+  --background: #1f1c18;
+  --foreground: #f5ead8;
 
-    --card: var(--sand-900);
-    --card-foreground: var(--foreground);
-    --popover: var(--sand-900);
-    --popover-foreground: var(--foreground);
+  --card: var(--sand-800);
+  --card-foreground: var(--foreground);
+  --popover: var(--sand-800);
+  --popover-foreground: var(--foreground);
 
-    /* On a dark ground the accessible step runs the other way: 400, not 700. */
-    --primary: var(--clay-400);
-    --primary-foreground: #1b1917;
+  /* On a dark ground the accessible step runs the other way: 400, not 700. */
+  --primary: var(--clay-400);
+  --primary-foreground: #1f1c18;
 
-    --secondary: var(--sand-800);
-    --secondary-foreground: var(--sand-100);
+  --secondary: var(--sand-700);
+  --secondary-foreground: var(--sand-100);
 
-    --muted: var(--sand-800);
-    --muted-foreground: var(--sand-400);
+  --muted: var(--sand-800);
+  --muted-foreground: var(--sand-400);
 
-    --accent: var(--clay-800);
-    --accent-foreground: var(--clay-200);
+  --accent: var(--clay-800);
+  --accent-foreground: var(--clay-200);
 
-    --destructive: #e0785c;
-    --destructive-foreground: #1b1917;
+  --destructive: #e0785c;
+  --destructive-foreground: #1f1c18;
 
-    --leftover: var(--olive-400);
-    --leftover-foreground: var(--olive-200);
-    --leftover-surface: var(--olive-900);
+  --leftover: var(--olive-400);
+  --leftover-foreground: var(--olive-200);
+  --leftover-surface: var(--olive-900);
 
-    --border: color-mix(in srgb, #f5ead8 18%, transparent);
-    --input: var(--sand-500);
-    --ring: var(--clay-400);
+  --border: color-mix(in srgb, #f5ead8 18%, transparent);
+  --input: var(--sand-500);
+  --ring: var(--clay-400);
 
-    --shadow-organic-sm: 0 1px 2px color-mix(in srgb, #000 40%, transparent);
-    --shadow-organic-md: 0 3px 10px color-mix(in srgb, #000 45%, transparent);
-    --shadow-organic-lg: 0 12px 32px color-mix(in srgb, #000 55%, transparent);
-  }
+  --shadow-organic-sm: 0 1px 2px color-mix(in srgb, #000 40%, transparent);
+  --shadow-organic-md: 0 3px 10px color-mix(in srgb, #000 45%, transparent);
+  --shadow-organic-lg: 0 12px 32px color-mix(in srgb, #000 55%, transparent);
 }
 
 @theme inline {

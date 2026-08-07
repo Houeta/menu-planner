@@ -1,15 +1,17 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 
 import { BASE_UNITS, CATEGORIES, type BaseUnit, type Category } from '@/domain/types';
+import { getCurrentUserOrFirst } from '@/lib/auth';
 import { runAction, type ActionResult } from '@/lib/action-result';
-import { createDishSchema } from '@/schemas/dish';
+import { createDishSchema, updateDishSchema } from '@/schemas/dish';
 import { createIngredientSchema } from '@/schemas/ingredient';
 import { rateDishByIdSchema } from '@/schemas/rating';
 import { storeDishImage } from '@/services/dish-images';
-import { createDish } from '@/services/dishes';
-import { InvalidInputError } from '@/services/errors';
+import { createDish, deleteDish, setDishArchived, updateDish } from '@/services/dishes';
+import { InvalidInputError, isServiceError } from '@/services/errors';
 import { createIngredient, searchIngredients } from '@/services/ingredients';
 import { rateDishById } from '@/services/ratings';
 
@@ -152,19 +154,146 @@ export type DishFormPayload = {
   }[];
 };
 
+type ParseOutcome<T> =
+  | { readonly success: true; readonly data: T }
+  | {
+      readonly success: false;
+      readonly error: { readonly issues: readonly { readonly message: string }[] };
+    };
+
+type Validator<T> = {
+  readonly safeParse: (value: unknown) => ParseOutcome<T>;
+};
+
+/**
+ * Validates a dish payload, keeping the schema's own sentence.
+ *
+ * A raw Zod throw is not a `ServiceError`, so `runAction` would log it and hand the
+ * form the generic "щось пішло не так" — discarding messages like «Посилання
+ * виглядає некоректним», which are the only thing that says which field to fix.
+ */
+function parseDishInput<T>(schema: Validator<T>, payload: unknown): T {
+  const result = schema.safeParse(payload);
+  if (result.success) return result.data;
+
+  const issue = result.error.issues[0];
+  throw new InvalidInputError(issue?.message ?? 'Некоректні дані страви');
+}
+
 export async function createDishAction(
   payload: DishFormPayload,
 ): Promise<ActionResult<{ readonly id: number }>> {
   return runAction(async () => {
     // Zod validates shape; the service resolves ingredient names and enforces
     // catalogue integrity. Neither job belongs to the form.
-    const input = createDishSchema.parse(payload);
+    const input = parseDishInput(createDishSchema, payload);
     const created = await createDish(input);
 
     revalidatePath('/dishes');
     revalidatePath('/');
 
     return { id: created.dish.id };
+  });
+}
+
+export type UpdateDishPayload = DishFormPayload & { readonly id: number };
+
+/**
+ * Saves an edited dish.
+ *
+ * Deliberately a full replacement rather than a diff: the form holds the whole
+ * dish, so sending everything means the service resolves the ingredient list as
+ * one unit and the same "one bad name changes nothing" guarantee that creation
+ * has applies to editing too. A partial patch would let a rejected ingredient
+ * leave the scalar fields already saved.
+ */
+export async function updateDishAction(
+  payload: UpdateDishPayload,
+): Promise<ActionResult<{ readonly id: number }>> {
+  return runAction(async () => {
+    const input = parseDishInput(updateDishSchema, payload);
+    const updated = await updateDish(input);
+
+    revalidatePath(`/dishes/${updated.dish.id}`);
+    revalidatePath('/dishes');
+    // Kcal and the day's plan on the home page are derived from the dish.
+    revalidatePath('/');
+
+    return { id: updated.dish.id };
+  });
+}
+
+function parseDishId(value: FormDataEntryValue | null): number {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error(`Expected a positive integer dish id, received '${value}'`);
+  }
+  return id;
+}
+
+/** Where a form mutation should land, and what it should say when it gets there. */
+type FormOutcome = {
+  readonly path: string;
+  readonly params: Record<string, string>;
+};
+
+/**
+ * Runs a form mutation and reports the outcome through the URL it lands on.
+ *
+ * Same shape as `ingredients/actions.ts`: a `<form action={…}>` needs no client
+ * JavaScript, and a message in the query string survives the navigation and stays
+ * linkable. `redirect()` signals by throwing, so it is called OUTSIDE the try —
+ * inside, Next's own control-flow exception would be handled as a failure.
+ */
+async function reportOutcome(
+  errorPath: string,
+  operation: () => Promise<FormOutcome>,
+): Promise<never> {
+  let outcome: FormOutcome;
+
+  try {
+    outcome = await operation();
+  } catch (error) {
+    // A dish that vanished between render and submit is expected input, not a fault.
+    if (!isServiceError(error)) throw error;
+    outcome = { path: errorPath, params: { error: error.message } };
+  }
+
+  const query = new URLSearchParams(outcome.params);
+  redirect(query.size > 0 ? `${outcome.path}?${query.toString()}` : outcome.path);
+}
+
+export async function setDishArchivedFormAction(formData: FormData): Promise<void> {
+  const id = parseDishId(formData.get('id'));
+  const isArchived = formData.get('isArchived') === '1';
+  const path = `/dishes/${id}`;
+
+  await reportOutcome(path, async () => {
+    await setDishArchived(id, isArchived);
+    revalidatePath(path);
+    revalidatePath('/dishes');
+    revalidatePath('/');
+
+    // SPEC §5: an archived dish leaves generation but stays readable in old weeks,
+    // so the person stays on the dish page and sees the new state.
+    const params: Record<string, string> = isArchived
+      ? { archived: '1' }
+      : { restored: '1' };
+    return { path, params };
+  });
+}
+
+export async function deleteDishFormAction(formData: FormData): Promise<void> {
+  const id = parseDishId(formData.get('id'));
+
+  await reportOutcome(`/dishes/${id}`, async () => {
+    const deleted = await deleteDish(id);
+    // Every route is affected: the emptied menu slots change the week grid, the
+    // shopping list and today's panel. Listing them one by one would rot.
+    revalidatePath('/', 'layout');
+
+    // The dish page no longer exists, so success has to land on the list.
+    return { path: '/dishes', params: { deleted: deleted.name } };
   });
 }
 
@@ -214,8 +343,24 @@ export async function rateDishAction(
  * with JavaScript disabled and needs no client component.
  */
 export async function rateDishFormAction(formData: FormData): Promise<void> {
+  /*
+   * WHOSE rating this is comes from the session, never from the form.
+   *
+   * The page only draws the score buttons for the signed-in person, so a hidden
+   * `userId` field looked equivalent — but a form field is whatever the browser
+   * sends, and a rating filed under the wrong name is not a cosmetic error: the
+   * generator weights future menus by it, and there is no way to tell afterwards
+   * that a preference was never actually held. Since this app now knows who is
+   * asking, it should be the one to decide.
+   */
+  const user = await getCurrentUserOrFirst();
+  if (user === null) {
+    console.error('Rating rejected: nobody is signed in.');
+    return;
+  }
+
   const result = await rateDishAction(
-    Number(formData.get('userId')),
+    user.id,
     Number(formData.get('dishId')),
     Number(formData.get('score')),
   );

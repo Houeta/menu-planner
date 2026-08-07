@@ -8,7 +8,12 @@ import { isoWeekday, weekDates, type IsoDate } from '@/domain/dates';
 import { computeDishKcal } from '@/domain/kcal';
 import type { PersonKcalBand } from '@/domain/kcal-targets';
 import { MEAL_TYPES, type MealType, type MenuSlotWithDish } from '@/domain/types';
-import { MEAL_TYPE_LABELS, WEEKDAY_SHORT_LABELS, formatCookTime } from '@/lib/labels';
+import {
+  MEAL_TYPE_LABELS,
+  WEEKDAY_SHORT_LABELS,
+  formatCookTime,
+  formatDayMonth,
+} from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
 /**
@@ -39,10 +44,6 @@ type WeekGridProps = {
 
 function weekdayLabel(date: IsoDate): string {
   return WEEKDAY_SHORT_LABELS[isoWeekday(date) - 1] ?? '';
-}
-
-function dayNumber(date: IsoDate): number {
-  return Number(date.slice(8, 10));
 }
 
 /** How many meals one cooking session feeds, in Ukrainian. */
@@ -240,8 +241,10 @@ export function WeekGrid({
                     isToday ? 'text-primary' : 'text-muted-foreground',
                   )}
                 >
+                  {/* Full date on the card: these stack one per day, so unlike the
+                      desktop matrix there is room to say which "Пн 3" this is. */}
                   <span className="tabular-nums">
-                    {weekdayLabel(date)} {dayNumber(date)}
+                    {weekdayLabel(date)} {formatDayMonth(date)}
                   </span>
                   {isToday && <span className="ml-2 text-xs"> · сьогодні</span>}
                 </h3>

@@ -725,3 +725,112 @@ attacker gets one guess per issued code, not unlimited attempts against a standi
 secret. `bindChatByCode` now strips everything outside `[A-Z0-9]` rather than only
 trimming: the code is read off one screen and typed into another, so it arrives with
 stray spaces, dashes and lowercase, none of which change which code was meant.
+
+---
+
+## 2026-08-07 — `AUTH_MODE=passphrase`: shared secret, separate identities
+
+**Decision.** Implement the passphrase mode SPEC §10 describes as one shared
+passphrase plus an explicit "who is this" choice, held in an HMAC-signed cookie
+(`mp_session`, 90 days). A `src/middleware.ts` gate redirects every unauthenticated
+request to `/login`, exempting only the paths that carry their own credentials:
+`/api/telegram`, `/api/mcp`, `/api/cron`.
+
+**Reason.** The container is now published on a domain, so "not publicly reachable"
+stopped being true and the `dev` fallback stopped being acceptable. The mode had
+been a `throw` since M0, which meant every page calling `getCurrentUser` — the dish
+card among them — answered 500 rather than asking anyone to log in.
+
+Separating identity from the secret is the half that matters. `getCurrentUserOrFirst`
+used to fall back to whoever was first in the `users` table, so the rating form only
+ever appeared for that person and the other one was permanently "без оцінки". A
+shared passphrase with a per-session identity fixes that without introducing accounts,
+which SPEC §0 rules out.
+
+**Alternatives.** (a) A password per person: strictly better at attribution, rejected
+because SPEC §10 already decided the shared-passphrase shape and two secrets is two
+things to lose for a household of two. (b) Keeping `proxy` mode as the only production
+answer: rejected, it requires infrastructure that does not exist here.
+
+**Consequence.** `AUTH_SESSION_SECRET` and `AUTH_PASSPHRASE` are now validated at boot
+when the mode is selected, rather than at first request. Signing uses Web Crypto, not
+`node:crypto`, because the middleware runs on the Edge runtime and both sides must
+share one implementation. Uploaded dish photos sit INSIDE the gate, which is why the
+Telegram bot reads those files from disk instead of fetching its own URL.
+
+---
+
+## 2026-08-07 — Cream is the default theme, dark is opt-in
+
+**Decision.** Stop deriving the palette from `prefers-color-scheme`. `<html data-theme>`
+is stamped from a `mp_theme` cookie, defaulting to `light`; a toggle in the nav writes
+both the attribute and the cookie. Card surfaces moved LIGHTER than the ground
+(`#fffaf2` on `#f7ecd9`) instead of darker.
+
+**Reason.** The design is a cream one. Following the OS meant most phones rendered a
+palette that had been derived defensively rather than designed, and the app read as
+dim even in light mode because every card was the murkiest thing on the page — paper
+on a table should not look like a hole in it.
+
+**Alternatives.** (a) Delete the dark palette outright: rejected, it is accessible and
+already measured, and a kitchen at night is a real use. (b) Keep following the OS and
+merely lighten the dark ramp: rejected, it does not address the actual complaint.
+
+**Consequence.** The cookie is read server-side in the root layout so the first paint
+is already correct; `src/lib/theme.ts` therefore stays free of `next/headers`, since
+the client toggle imports the cookie name from it.
+
+---
+
+## 2026-08-07 — Saved menus: a table of shapes, not a JSON blob
+
+**Decision.** A kept week lives in `menu_templates` + `menu_template_slots`. Slots are
+addressed by an OFFSET from Monday (`day_offset` 0–6) rather than by a date, and
+leftovers links are stored as `covered_by_key` = `'<dayOffset>|<mealType>'`.
+`menu_template_slots.dish_id` is a real foreign key with `ON DELETE SET NULL`.
+Approving a week files a `kind: 'history'` copy automatically; history is capped at
+the 12 most recent entries, while a week somebody named and saved is never pruned.
+
+**Reason.** A template is a shape to be applied to some future week, so a stored date
+would have to be converted back to an offset on every apply — and a template whose
+dates had drifted outside its own week would be unrepresentable but storable. The
+foreign key is the other half: a JSON blob would keep pointing at a `dish_id` that no
+longer exists, and applying it months later would produce a week referencing rows
+that are gone. Nulling the slot instead makes it apply as one empty meal.
+
+**Alternatives.** (a) JSON on `menus` — rejected for the dangling-reference reason
+above. (b) Keeping every approved week forever — rejected: the list is something two
+people scan, and an unbounded history makes the feature worse the longer it is used.
+
+**Consequence.** `services/menus.ts` and `services/menu-templates.ts` import each
+other. This is deliberate and safe: both directions are request-time function calls,
+so module initialisation never traverses the cycle. Recording history is keyed on the
+`draft -> approved` UPDATE actually affecting a row, so a second press of a still-open
+Telegram keyboard files nothing, and it is wrapped in a `catch` — failing to keep a
+copy must never fail the approval the person actually asked for.
+
+---
+
+## 2026-08-07 — Telegram gets dish photos as bytes, never as a URL
+
+**Decision.** `src/bot/photos.ts` resolves `dishes.image_url` before sending: a genuine
+`https` link is passed to Telegram as a string, an uploaded photo
+(`/api/dish-images/<digest>.<ext>`) is read off disk and sent as an `InputFile`, and
+anything else degrades to a plain text message. The bot never builds
+`APP_BASE_URL + imageUrl`.
+
+**Reason.** Telegram fetches a photo URL from ITS OWN servers. This deployment has no
+public address — that is the same fact that forced polling over webhooks — so a URL
+pointing back at us cannot be fetched. Since this change it is also behind the
+session gate, so the best case would be Telegram rendering a login page as a broken
+image.
+
+**Alternatives.** (a) Publish `/api/dish-images` outside the auth gate — rejected:
+household photos, and it still needs a public address. (b) Skip the picture whenever
+it is an upload — rejected: uploads are the common case, since the pictures come off
+a phone.
+
+**Consequence.** A reminder whose photo cannot be sent still arrives as text. Captions
+are capped at 1024 characters, so a long reminder sends the photo first and the full
+text as its own message rather than truncating the ingredient list — which is the part
+being read in the kitchen.

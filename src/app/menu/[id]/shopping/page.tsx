@@ -1,10 +1,16 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
+import { BackLink } from '@/components/back-link';
 import { ShoppingListView } from '@/components/shopping-list-view';
 import { formatShoppingListAsText } from '@/domain/shopping';
-import { BASE_UNIT_LABELS, CATEGORY_LABELS } from '@/lib/labels';
+import {
+  BASE_UNIT_LABELS,
+  CATEGORY_LABELS,
+  formatWeekRange,
+  formatWeekTitle,
+  pluralizePositions,
+} from '@/lib/labels';
 import { MarkdownRetailer, toShoppingItems } from '@/retailers';
 import { isServiceError } from '@/services/errors';
 import { getShoppingList } from '@/services/shopping';
@@ -42,18 +48,18 @@ export default async function ShoppingPage({ params }: { readonly params: PagePa
    * checked at home, not bought every week.
    */
   const retailerCart = await new MarkdownRetailer({
-    heading: `Список покупок — тиждень з ${Number(menu.weekStart.slice(8, 10))}-го`,
+    heading: `Список покупок — ${formatWeekTitle(menu.weekStart)}`,
   }).buildCart(toShoppingItems(list));
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 pb-24 sm:pb-6">
-      <header className="flex flex-col gap-1">
-        <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
-          ← Тиждень
-        </Link>
+      <header className="flex flex-col gap-2">
+        <BackLink href="/">Тиждень</BackLink>
         <h1 className="font-display text-2xl font-bold tracking-tight">Список покупок</h1>
+        {/* The week as a span of real dates: "тиждень з 3-го" left the reader to work
+            out the month, and the position count was stuck in one plural form. */}
         <p className="text-sm text-muted-foreground">
-          Тиждень з {Number(menu.weekStart.slice(8, 10))}-го · {list.lineCount} позицій
+          {formatWeekRange(menu.weekStart)} · {pluralizePositions(list.lineCount)}
         </p>
       </header>
 

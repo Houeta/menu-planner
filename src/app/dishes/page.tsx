@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { DishImage } from '@/components/dish-image';
+import { DishSearch } from '@/components/dish-search';
 import { KcalFigure } from '@/components/kcal-figure';
 import { Button } from '@/components/ui/button';
-import { MEAL_TYPES, isMealType, type Rating } from '@/domain/types';
+import { MEAL_TYPES, isMealType, type MealType, type Rating } from '@/domain/types';
 import { MEAL_TYPE_LABELS, formatCookTime, pluralizeDishes } from '@/lib/labels';
 import { listDishes } from '@/services/dishes';
 
@@ -17,7 +18,38 @@ function averageScore(ratings: readonly Rating[]): number | null {
   return Math.round((total / ratings.length) * 10) / 10;
 }
 
-type SearchParams = Promise<{ readonly q?: string; readonly meal?: string }>;
+/**
+ * The catalogue's whole state, expressed in the URL.
+ *
+ * `deleted` and `error` arrive from the form actions in `actions.ts`, which report
+ * their outcome by redirecting — see the comment there.
+ */
+type SearchParams = Promise<{
+  readonly q?: string;
+  readonly meal?: string;
+  readonly archived?: string;
+  readonly deleted?: string;
+  readonly error?: string;
+}>;
+
+type Filters = {
+  readonly query: string;
+  readonly mealType: MealType | undefined;
+  readonly includeArchived: boolean;
+};
+
+function filterHref(filters: Filters): string {
+  const params = new URLSearchParams();
+  if (filters.query.length > 0) params.set('q', filters.query);
+  if (filters.mealType !== undefined) params.set('meal', filters.mealType);
+  if (filters.includeArchived) params.set('archived', '1');
+
+  return params.size > 0 ? `/dishes?${params.toString()}` : '/dishes';
+}
+
+const CHIP_BASE = 'rounded-full px-4 py-2 text-sm';
+const CHIP_ON = `${CHIP_BASE} bg-primary font-medium text-primary-foreground`;
+const CHIP_OFF = `${CHIP_BASE} border border-border text-muted-foreground`;
 
 export default async function DishesPage({
   searchParams,
@@ -27,11 +59,13 @@ export default async function DishesPage({
   const params = await searchParams;
   const query = params.q?.trim() ?? '';
   const mealType = isMealType(params.meal) ? params.meal : undefined;
+  const includeArchived = params.archived === '1';
+  const filters: Filters = { query, mealType, includeArchived };
 
   const dishes = await listDishes({
     ...(query.length > 0 ? { query } : {}),
     ...(mealType === undefined ? {} : { mealType }),
-    includeArchived: false,
+    includeArchived,
   });
 
   const isFiltered = query.length > 0 || mealType !== undefined;
@@ -45,45 +79,54 @@ export default async function DishesPage({
         </Button>
       </header>
 
-      {/* A plain GET form: search works with JavaScript disabled and the result
-          is a shareable URL. */}
+      {params.deleted !== undefined && (
+        <p className="rounded-md bg-primary/10 p-3 text-sm">
+          Страву «{params.deleted}» видалено назавжди.
+        </p>
+      )}
+      {params.error !== undefined && (
+        <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+          {params.error}
+        </p>
+      )}
+
+      {/* Still a plain GET form: `DishSearch` searches as you type, and this is what
+          makes Enter — and a browser with JavaScript off — reach the same URL. */}
       <form method="get" className="flex flex-col gap-3">
-        <div className="flex gap-2">
-          <input
-            type="search"
-            name="q"
-            defaultValue={query}
-            placeholder="Пошук за назвою"
-            aria-label="Пошук страв"
-            className="h-11 flex-1 rounded-md border border-input bg-transparent px-3 text-base"
-          />
-          <Button type="submit" variant="secondary">
-            Знайти
-          </Button>
-        </div>
+        <DishSearch query={query} mealType={mealType} includeArchived={includeArchived} />
+
+        {/* Without these, submitting the form by hand would silently drop the chips. */}
+        {mealType !== undefined && <input type="hidden" name="meal" value={mealType} />}
+        {includeArchived && <input type="hidden" name="archived" value="1" />}
 
         <div className="flex flex-wrap gap-2">
           {MEAL_TYPES.map((candidate) => {
             const isActive = mealType === candidate;
-            const nextParams = new URLSearchParams();
-            if (query.length > 0) nextParams.set('q', query);
-            if (!isActive) nextParams.set('meal', candidate);
-
             return (
               <Link
                 key={candidate}
-                href={`/dishes${nextParams.size > 0 ? `?${nextParams.toString()}` : ''}`}
+                href={filterHref({
+                  ...filters,
+                  mealType: isActive ? undefined : candidate,
+                })}
                 aria-pressed={isActive}
-                className={
-                  isActive
-                    ? 'rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground'
-                    : 'rounded-full border border-border px-4 py-2 text-sm text-muted-foreground'
-                }
+                className={isActive ? CHIP_ON : CHIP_OFF}
               >
                 {MEAL_TYPE_LABELS[candidate]}
               </Link>
             );
           })}
+
+          {/* Archived dishes are hidden by default because they are out of the
+              generator's pool — but they must stay reachable, otherwise archiving a
+              dish would be a one-way door with no way back. */}
+          <Link
+            href={filterHref({ ...filters, includeArchived: !includeArchived })}
+            aria-pressed={includeArchived}
+            className={includeArchived ? CHIP_ON : CHIP_OFF}
+          >
+            Показати архів
+          </Link>
         </div>
       </form>
 
@@ -124,12 +167,17 @@ export default async function DishesPage({
                 <li key={dish.id}>
                   <Link
                     href={`/dishes/${dish.id}`}
-                    className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/50"
+                    className={cardClassName(dish.isArchived)}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-2">
                         <DishImage src={dish.imageUrl} size="sm" />
                         <h2 className="font-medium">{dish.name}</h2>
+                        {dish.isArchived && (
+                          <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                            в архіві
+                          </span>
+                        )}
                       </div>
                       <span className="shrink-0 text-sm text-muted-foreground">
                         {score === null ? 'без оцінки' : `★ ${score}`}
@@ -159,4 +207,11 @@ export default async function DishesPage({
       )}
     </main>
   );
+}
+
+/** Archived rows stay legible but visibly out of play. */
+function cardClassName(isArchived: boolean): string {
+  const base =
+    'flex flex-col gap-2 rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/50';
+  return isArchived ? `${base} opacity-70` : base;
 }

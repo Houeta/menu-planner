@@ -40,11 +40,19 @@ test('add a dish with autocomplete and live calories', async ({ page }) => {
   await expect(page.getByText('морква')).toBeVisible();
 });
 
+/**
+ * Typing is the search now — there is no button to press.
+ *
+ * The submit button still exists for the no-JavaScript path, but it is `sr-only`,
+ * so clicking it is not something a sighted person does and not something this test
+ * should assert. What matters is that the query reaches the URL, because the results
+ * are still rendered on the server from it.
+ */
 test('the new dish is findable in the catalogue', async ({ page }) => {
   await page.goto('/dishes');
   await page.getByLabel('Пошук страв').fill('смоук');
-  await page.getByRole('button', { name: 'Знайти' }).click();
 
+  await expect(page).toHaveURL(/[?&]q=/);
   await expect(page.getByRole('link', { name: new RegExp(DISH_NAME) })).toBeVisible();
 });
 

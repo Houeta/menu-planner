@@ -19,7 +19,13 @@ import { weekDates } from '@/domain/dates';
 import { householdKcalBand, type PersonKcalBand } from '@/domain/kcal-targets';
 import { applyBento } from '@/domain/manual';
 import { MEAL_TYPES, type MealType } from '@/domain/types';
-import { MEAL_TYPE_LABELS, WEEKDAY_SHORT_LABELS, formatKcal } from '@/lib/labels';
+import {
+  MEAL_TYPE_LABELS,
+  WEEKDAY_SHORT_LABELS,
+  formatDayMonth,
+  formatKcal,
+  formatWeekRange,
+} from '@/lib/labels';
 import { DEFAULT_GENERATE_FORM } from '@/schemas/menu';
 import { cn } from '@/lib/utils';
 
@@ -399,7 +405,12 @@ export function MenuGenerator({
           {/* Save lives with the result, not with the parameters: it commits what is
               on screen, and the design puts it where the eye already is. */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-base font-medium">Прев&apos;ю</h2>
+            {/* Named after the preview's own first day, not the form field: the field
+                can be edited after generating, and the heading must describe what is
+                actually on screen. */}
+            <h2 className="font-display text-base font-medium">
+              Прев&apos;ю{dates[0] === undefined ? '' : ` · ${formatWeekRange(dates[0])}`}
+            </h2>
             <div className="flex gap-2">
               <Button type="button" variant="secondary" size="sm" onClick={generate} disabled={isPending}>
                 Інший варіант
@@ -429,7 +440,7 @@ export function MenuGenerator({
                 <li key={date} className="rounded-xl bg-card p-3">
                   <div className="mb-2 flex flex-col gap-1">
                     <span className="font-display text-sm font-medium text-muted-foreground">
-                      {WEEKDAY_SHORT_LABELS[index] ?? ''} {Number(date.slice(8, 10))}
+                      {WEEKDAY_SHORT_LABELS[index] ?? ''} {formatDayMonth(date)}
                     </span>
                     {/* Same readout as the saved week, so accepting a preview never
                         changes how the day's calories are described. */}

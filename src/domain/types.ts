@@ -276,3 +276,57 @@ export type MenuSlotWithDish = MenuSlot & {
 export type MenuDetail = Menu & {
   readonly slots: readonly MenuSlotWithDish[];
 };
+
+// --- Saved menus -----------------------------------------------------------
+
+/**
+ * Why a saved week exists.
+ *
+ * `saved` — somebody liked the week and pressed the button, so it is meant to be
+ * reused and keeps the name they gave it. `history` — the app kept a copy when the
+ * week was approved. The distinction is only about presentation and pruning;
+ * applying one works identically either way.
+ */
+export const MENU_TEMPLATE_KINDS = ['saved', 'history'] as const;
+
+export type MenuTemplateKind = (typeof MENU_TEMPLATE_KINDS)[number];
+
+export function isMenuTemplateKind(value: unknown): value is MenuTemplateKind {
+  return (
+    typeof value === 'string' &&
+    (MENU_TEMPLATE_KINDS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * One meal of a saved week.
+ *
+ * Addressed by an OFFSET from Monday rather than by a date, because a template is a
+ * shape applied to some future week — storing '2026-08-03' would mean every apply
+ * had to re-derive the offset anyway, and a template whose dates had drifted out of
+ * its own week would be unrepresentable-but-storable.
+ */
+export type MenuTemplateSlot = {
+  /** 0 = Monday … 6 = Sunday. */
+  readonly dayOffset: number;
+  readonly mealType: MealType;
+  /** `null` once the dish it pointed at has been deleted from the catalogue. */
+  readonly dishId: number | null;
+  readonly servings: number;
+  /** `'<dayOffset>|<mealType>'` of the slot whose leftovers cover this one. */
+  readonly coveredByKey: string | null;
+};
+
+export type MenuTemplate = {
+  readonly id: number;
+  readonly name: string;
+  readonly kind: MenuTemplateKind;
+  /** The week this snapshot was taken from, 'YYYY-MM-DD'. */
+  readonly sourceWeekStart: string;
+  readonly params: GenerateParams;
+  readonly createdAt: string;
+};
+
+export type MenuTemplateWithSlots = MenuTemplate & {
+  readonly slots: readonly MenuTemplateSlot[];
+};

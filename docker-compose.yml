@@ -49,6 +49,13 @@ services:
       REQUIRED_APPROVALS: ${REQUIRED_APPROVALS:-2}
       CRON_MODE: ${CRON_MODE:-in-process}
       CRON_BEARER_TOKEN: ${CRON_BEARER_TOKEN:-}
+      # Times of day in APP_TIMEZONE, not cron expressions — the tick decides what is
+      # due (see src/lib/env.ts). Absent from this file until now, which meant a
+      # container silently ignored whatever was set in .env and always used 18:00.
+      SCHEDULE_WEEKLY_PLAN_AT: ${SCHEDULE_WEEKLY_PLAN_AT:-18:00}
+      # ISO weekday: Monday 1 … Sunday 7.
+      SCHEDULE_WEEKLY_PLAN_WEEKDAY: ${SCHEDULE_WEEKLY_PLAN_WEEKDAY:-7}
+      SCHEDULE_PREP_AHEAD_AT: ${SCHEDULE_PREP_AHEAD_AT:-21:00}
     volumes:
       - menu-planner-data:/data
     restart: unless-stopped

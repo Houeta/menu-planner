@@ -5,19 +5,24 @@ import { useMemo, useState, useTransition } from 'react';
 
 import {
   createDishAction,
+  updateDishAction,
   uploadDishImageAction,
   type PickedIngredient,
 } from '@/app/dishes/actions';
 import { DishImage } from '@/components/dish-image';
-import { IngredientPicker } from '@/components/ingredient-picker';
-import { KcalFigure } from '@/components/kcal-figure';
+import {
+  DishIngredientRows,
+  emptyRow,
+  parseAmount,
+  type IngredientRow,
+} from '@/components/dish-ingredient-rows';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { computeDishKcal } from '@/domain/kcal';
-import { MEAL_TYPES, UNITS, type DishWithIngredients, type MealType, type Unit } from '@/domain/types';
-import { MEAL_TYPE_LABELS, UNIT_LABELS } from '@/lib/labels';
+import { MEAL_TYPES, type DishWithIngredients, type MealType, type Unit } from '@/domain/types';
+import { MEAL_TYPE_LABELS } from '@/lib/labels';
 
 /**
  * The dish form — the most frequent manual operation in the product (SPEC §7).
@@ -27,34 +32,46 @@ import { MEAL_TYPE_LABELS, UNIT_LABELS } from '@/lib/labels';
  * the domain free of framework and I/O dependencies: the number shown while
  * typing comes from the very function that will compute the stored value, so
  * there is no second implementation to drift and no round-trip per keystroke.
+ *
+ * One component serves both creating and editing. An edit form is the same fields
+ * with the same live preview and the same ingredient resolution; a separate copy
+ * would be exactly where the two drift, and the drift would stay invisible until
+ * somebody's saved dish came back with different calories.
  */
 
-type IngredientRow = {
-  readonly key: number;
-  readonly picked: PickedIngredient | null;
-  readonly rawName: string;
-  readonly amount: string;
+/** A recipe line already resolved to a catalogue row, ready to seed a row with. */
+export type DishFormIngredient = {
+  readonly picked: PickedIngredient;
+  readonly amount: number;
   readonly unit: Unit;
   readonly isOptional: boolean;
-  readonly note: string;
+  readonly note: string | null;
 };
 
-function emptyRow(key: number): IngredientRow {
-  return {
-    key,
-    picked: null,
-    rawName: '',
-    amount: '',
-    unit: 'g',
-    isOptional: false,
-    note: '',
-  };
-}
+/** Everything needed to reopen an existing dish in this form. */
+export type DishFormInitial = {
+  readonly id: number;
+  readonly name: string;
+  readonly mealTypes: readonly MealType[];
+  readonly baseServings: number;
+  readonly cookTimeMin: number;
+  readonly prepAheadHours: number | null;
+  readonly batchFriendly: boolean;
+  readonly recipeUrl: string | null;
+  readonly imageUrl: string | null;
+  readonly notes: string | null;
+  readonly kcalOverride: number | null;
+  readonly ingredients: readonly DishFormIngredient[];
+};
 
-function parseAmount(raw: string): number | null {
-  const value = Number(raw.trim().replace(',', '.'));
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
+export type DishFormProps = { readonly dish?: DishFormInitial };
+
+/** A blank form opens with two lines: one is never enough, three looks like a chore. */
+const BLANK_ROW_COUNT = 2;
+
+const DEFAULT_MEAL_TYPES: readonly MealType[] = ['dinner'];
+const DEFAULT_SERVINGS = '2';
+const DEFAULT_COOK_TIME_MIN = '30';
 
 /** Placeholder metadata: kcal computation reads none of these fields. */
 const INGREDIENT_STUB = {
@@ -63,25 +80,57 @@ const INGREDIENT_STUB = {
   createdAt: '',
 } as const;
 
-export function DishForm() {
+function seedRows(dish: DishFormInitial | undefined): readonly IngredientRow[] {
+  if (dish === undefined || dish.ingredients.length === 0) {
+    return Array.from({ length: BLANK_ROW_COUNT }, (_, index) => emptyRow(index));
+  }
+
+  return dish.ingredients.map((line, index) => ({
+    key: index,
+    picked: line.picked,
+    // Seeded alongside `picked` so the field reads as chosen, not as free text.
+    rawName: line.picked.canonicalName,
+    amount: String(line.amount),
+    unit: line.unit,
+    isOptional: line.isOptional,
+    note: line.note ?? '',
+  }));
+}
+
+/** `null` is "not set" and renders as an empty field, never as `"null"` or `0`. */
+function numberField(value: number | null | undefined): string {
+  return value === null || value === undefined ? '' : String(value);
+}
+
+export function DishForm({ dish }: DishFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const isEditing = dish !== undefined;
 
-  const [name, setName] = useState('');
-  const [mealTypes, setMealTypes] = useState<readonly MealType[]>(['dinner']);
-  const [baseServings, setBaseServings] = useState('2');
-  const [cookTimeMin, setCookTimeMin] = useState('30');
-  const [prepAheadHours, setPrepAheadHours] = useState('');
-  const [batchFriendly, setBatchFriendly] = useState(false);
-  const [recipeUrl, setRecipeUrl] = useState('');
+  const [name, setName] = useState(dish?.name ?? '');
+  const [mealTypes, setMealTypes] = useState<readonly MealType[]>(
+    dish?.mealTypes ?? DEFAULT_MEAL_TYPES,
+  );
+  const [baseServings, setBaseServings] = useState(
+    dish === undefined ? DEFAULT_SERVINGS : String(dish.baseServings),
+  );
+  const [cookTimeMin, setCookTimeMin] = useState(
+    dish === undefined ? DEFAULT_COOK_TIME_MIN : String(dish.cookTimeMin),
+  );
+  const [prepAheadHours, setPrepAheadHours] = useState(numberField(dish?.prepAheadHours));
+  const [batchFriendly, setBatchFriendly] = useState(dish?.batchFriendly ?? false);
+  const [recipeUrl, setRecipeUrl] = useState(dish?.recipeUrl ?? '');
   // One field, two ways in: paste a link, or upload a photo and get a path back.
-  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrl, setImageUrl] = useState(dish?.imageUrl ?? '');
   const [imageError, setImageError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [kcalOverride, setKcalOverride] = useState('');
-  const [rows, setRows] = useState<readonly IngredientRow[]>([emptyRow(0), emptyRow(1)]);
-  const [nextKey, setNextKey] = useState(2);
+  const [notes, setNotes] = useState(dish?.notes ?? '');
+  const [kcalOverride, setKcalOverride] = useState(numberField(dish?.kcalOverride));
+  const [rows, setRows] = useState<readonly IngredientRow[]>(() => seedRows(dish));
+  // Row keys must never be reused, or React would carry one row's picker into the next.
+  const [nextKey, setNextKey] = useState(
+    () => Math.max(dish?.ingredients.length ?? 0, BLANK_ROW_COUNT),
+  );
   const [error, setError] = useState<string | null>(null);
   const [unresolved, setUnresolved] = useState<readonly { input: string; suggestions: string[] }[]>(
     [],
@@ -188,71 +237,120 @@ export function DishForm() {
     );
   }
 
+  /**
+   * Unknown ingredients come back with scored suggestions, so the person can fix
+   * the row without leaving the form (SPEC §8).
+   */
+  function adoptUnresolved(raw: unknown): void {
+    if (!Array.isArray(raw)) return;
+
+    setUnresolved(
+      raw.flatMap((entry) => {
+        if (typeof entry !== 'object' || entry === null) return [];
+        const record = entry as { input?: unknown; suggestions?: unknown };
+        const suggestions = Array.isArray(record.suggestions)
+          ? record.suggestions.flatMap((suggestion) =>
+              typeof suggestion === 'object' && suggestion !== null && 'name' in suggestion
+                ? [String((suggestion as { name: unknown }).name)]
+                : [],
+            )
+          : [];
+        return [{ input: String(record.input ?? ''), suggestions }];
+      }),
+    );
+  }
+
   function submit(): void {
     setError(null);
     setUnresolved([]);
 
-    const lines = rows.flatMap((row) => {
-      const amount = parseAmount(row.amount);
-      const ingredientName = row.picked?.canonicalName ?? row.rawName.trim();
-      if (ingredientName.length === 0 || amount === null) return [];
-      return [
-        {
-          name: ingredientName,
-          amount,
-          unit: row.unit,
-          isOptional: row.isOptional,
-          note: row.note.trim().length === 0 ? null : row.note.trim(),
-        },
-      ];
-    });
+    /*
+     * A row is skipped only when it is ENTIRELY empty — a spare nobody filled in.
+     *
+     * Anything half-filled is a mistake and is reported. Silently dropping such a row
+     * was survivable while this form only created dishes, where the extra rows really
+     * are blanks; in edit mode every row on screen is a STORED recipe line, so the
+     * same rule quietly deleted an ingredient — clear the amount on «сіль» to retype
+     * it, press save, and the salt is gone from the dish with nothing said.
+     */
+    const nameOf = (row: IngredientRow): string =>
+      row.picked?.canonicalName ?? row.rawName.trim();
+
+    const filled = rows.filter(
+      (row) => nameOf(row).length > 0 || row.amount.trim().length > 0,
+    );
+
+    const missingAmount = filled.filter((row) => parseAmount(row.amount) === null);
+    if (missingAmount.length > 0) {
+      const names = missingAmount.map((row) => nameOf(row) || 'рядок без назви');
+      setError(`Вкажіть кількість числом для: ${names.join(', ')}.`);
+      return;
+    }
+
+    if (filled.some((row) => nameOf(row).length === 0)) {
+      setError('У кожному заповненому рядку виберіть інгредієнт.');
+      return;
+    }
+
+    const lines = filled.map((row) => ({
+      name: nameOf(row),
+      amount: parseAmount(row.amount) ?? 0,
+      unit: row.unit,
+      isOptional: row.isOptional,
+      note: row.note.trim().length === 0 ? null : row.note.trim(),
+    }));
 
     if (lines.length === 0) {
       setError('Додайте хоча б один інгредієнт із кількістю.');
       return;
     }
 
+    /*
+     * Validated rather than coerced. `Number('') || 0` turned an emptied field into a
+     * real value — a dish silently became "1 порція" or "0 хв", which the schema
+     * accepts, so nothing anywhere would have complained. Servings in particular
+     * scales every ingredient on the shopping list.
+     */
+    const parsedServings = Number(baseServings.trim());
+    if (!Number.isInteger(parsedServings) || parsedServings < 1) {
+      setError('Кількість порцій має бути цілим числом, більшим за нуль.');
+      return;
+    }
+
+    const parsedCookTime = Number(cookTimeMin.trim());
+    if (cookTimeMin.trim().length === 0 || !Number.isInteger(parsedCookTime) || parsedCookTime < 0) {
+      setError('Вкажіть час готування в хвилинах.');
+      return;
+    }
+
+    const payload = {
+      name: name.trim(),
+      mealTypes,
+      baseServings: parsedServings,
+      cookTimeMin: parsedCookTime,
+      prepAheadHours: prepAheadHours.trim() === '' ? null : Number(prepAheadHours),
+      batchFriendly,
+      recipeUrl: recipeUrl.trim() === '' ? null : recipeUrl.trim(),
+      imageUrl: imageUrl.trim() === '' ? null : imageUrl.trim(),
+      notes: notes.trim() === '' ? null : notes.trim(),
+      kcalOverride: parseAmount(kcalOverride),
+      ingredients: lines,
+    };
+
     startTransition(async () => {
-      const result = await createDishAction({
-        name: name.trim(),
-        mealTypes,
-        baseServings: servings,
-        cookTimeMin: Number(cookTimeMin) || 0,
-        prepAheadHours: prepAheadHours.trim() === '' ? null : Number(prepAheadHours),
-        batchFriendly,
-        recipeUrl: recipeUrl.trim() === '' ? null : recipeUrl.trim(),
-        imageUrl: imageUrl.trim() === '' ? null : imageUrl.trim(),
-        notes: notes.trim() === '' ? null : notes.trim(),
-        kcalOverride: parseAmount(kcalOverride),
-        ingredients: lines,
-      });
+      const result = isEditing
+        ? await updateDishAction({ ...payload, id: dish.id })
+        : await createDishAction(payload);
 
       if (result.ok) {
         router.push(`/dishes/${result.data.id}`);
+        // Without this the client router can serve the pre-edit page from cache.
+        router.refresh();
         return;
       }
 
       setError(result.error.message);
-
-      // Unknown ingredients come back with scored suggestions so the person can
-      // fix the row without leaving the form (SPEC §8).
-      const raw = result.error.unresolved;
-      if (Array.isArray(raw)) {
-        setUnresolved(
-          raw.flatMap((entry) => {
-            if (typeof entry !== 'object' || entry === null) return [];
-            const record = entry as { input?: unknown; suggestions?: unknown };
-            const suggestions = Array.isArray(record.suggestions)
-              ? record.suggestions.flatMap((suggestion) =>
-                  typeof suggestion === 'object' && suggestion !== null && 'name' in suggestion
-                    ? [String((suggestion as { name: unknown }).name)]
-                    : [],
-                )
-              : [];
-            return [{ input: String(record.input ?? ''), suggestions }];
-          }),
-        );
-      }
+      adoptUnresolved(result.error.unresolved);
     });
   }
 
@@ -321,104 +419,13 @@ export function DishForm() {
         </div>
       </div>
 
-      <section className="flex flex-col gap-3">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-sm font-medium">Інгредієнти</h2>
-          <p className="text-sm text-muted-foreground">
-            На порцію: <KcalFigure kcal={kcal} className="font-medium text-foreground" />
-          </p>
-        </div>
-
-        <ul className="flex flex-col gap-4">
-          {rows.map((row) => (
-            <li key={row.key} className="rounded-lg border border-border p-3">
-              <IngredientPicker
-                value={row.picked}
-                rawName={row.rawName}
-                onPick={(picked) => {
-                  // Adopt the ingredient's own unit as a sensible default.
-                  updateRow(row.key, {
-                    picked,
-                    ...(picked !== null && row.amount === '' ? { unit: picked.baseUnit } : {}),
-                  });
-                }}
-                onRawNameChange={(rawName) => updateRow(row.key, { rawName })}
-              />
-
-              <div className="mt-3 flex flex-wrap items-end gap-3">
-                <div className="flex w-24 flex-col gap-1">
-                  <Label htmlFor={`amount-${row.key}`} className="text-xs">
-                    Кількість
-                  </Label>
-                  <Input
-                    id={`amount-${row.key}`}
-                    value={row.amount}
-                    onChange={(event) => updateRow(row.key, { amount: event.target.value })}
-                    inputMode="decimal"
-                  />
-                </div>
-
-                <div className="flex w-28 flex-col gap-1">
-                  <Label htmlFor={`unit-${row.key}`} className="text-xs">
-                    Одиниця
-                  </Label>
-                  <select
-                    id={`unit-${row.key}`}
-                    value={row.unit}
-                    onChange={(event) =>
-                      updateRow(row.key, { unit: event.target.value as Unit })
-                    }
-                    className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
-                  >
-                    {UNITS.map((unit) => (
-                      <option key={unit} value={unit}>
-                        {UNIT_LABELS[unit]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex min-w-40 flex-1 flex-col gap-1">
-                  <Label htmlFor={`note-${row.key}`} className="text-xs">
-                    Примітка
-                  </Label>
-                  <Input
-                    id={`note-${row.key}`}
-                    value={row.note}
-                    onChange={(event) => updateRow(row.key, { note: event.target.value })}
-                    placeholder="напр. дрібно порізати"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={row.isOptional}
-                    onChange={(event) =>
-                      updateRow(row.key, { isOptional: event.target.checked })
-                    }
-                  />
-                  За бажанням
-                </label>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => removeRow(row.key)}
-                  disabled={rows.length === 1}
-                >
-                  Прибрати
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <Button type="button" variant="outline" size="sm" onClick={addRow} className="self-start">
-          Додати інгредієнт
-        </Button>
-      </section>
+      <DishIngredientRows
+        rows={rows}
+        kcal={kcal}
+        onUpdateRow={updateRow}
+        onAddRow={addRow}
+        onRemoveRow={removeRow}
+      />
 
       {/* Its own section rather than buried under "Додатково": the picture is what
           the dish is recognised by everywhere it appears. */}
@@ -563,9 +570,13 @@ export function DishForm() {
 
       <div className="flex gap-3">
         <Button type="submit" disabled={isPending}>
-          {isPending ? 'Зберігаю…' : 'Зберегти страву'}
+          {isPending ? 'Зберігаю…' : isEditing ? 'Зберегти зміни' : 'Зберегти страву'}
         </Button>
-        <Button type="button" variant="ghost" onClick={() => router.push('/dishes')}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => router.push(isEditing ? `/dishes/${dish.id}` : '/dishes')}
+        >
           Скасувати
         </Button>
       </div>

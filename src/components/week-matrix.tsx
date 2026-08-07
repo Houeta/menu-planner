@@ -4,7 +4,7 @@ import { DishImage } from '@/components/dish-image';
 import { isoWeekday, weekDates, type IsoDate } from '@/domain/dates';
 import { computeDishKcal } from '@/domain/kcal';
 import { MEAL_TYPES, type MealType, type MenuSlotWithDish } from '@/domain/types';
-import { MEAL_TYPE_LABELS, WEEKDAY_SHORT_LABELS } from '@/lib/labels';
+import { MEAL_TYPE_LABELS, WEEKDAY_SHORT_LABELS, formatWeekTitle } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
 /**
@@ -28,10 +28,13 @@ export type WeekMatrixProps = {
 export function WeekMatrix({ weekStart, slots, today }: WeekMatrixProps) {
   const dates = weekDates(weekStart);
   const byDateAndMeal = new Map(slots.map((slot) => [`${slot.date}|${slot.mealType}`, slot]));
+  // The month lives in the heading because the columns cannot hold it: seven of them
+  // leave room for "Пн 3" and nothing more.
+  const title = formatWeekTitle(weekStart);
 
   return (
-    <section aria-label="Тиждень" className="flex flex-col gap-3">
-      <h2 className="font-display text-lg sm:text-xl">Тиждень</h2>
+    <section aria-label={title} className="flex flex-col gap-3">
+      <h2 className="font-display text-lg sm:text-xl">{title}</h2>
 
       <div className="grid grid-cols-[6rem_repeat(7,minmax(0,1fr))] gap-2">
         {/* Corner cell: the row labels need a header slot to sit under. */}

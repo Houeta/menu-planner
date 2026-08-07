@@ -1,7 +1,13 @@
 import { Bot, InlineKeyboard, type Context } from 'grammy';
 
 import type { IsoDate } from '@/domain/dates';
-import { MEAL_TYPES, isMealType, type MealType, type MenuSlotWithDish } from '@/domain/types';
+import {
+  MEAL_TYPES,
+  isMealType,
+  type Dish,
+  type MealType,
+  type MenuSlotWithDish,
+} from '@/domain/types';
 import { today } from '@/lib/clock';
 import { getEnv, requireSecret } from '@/lib/env';
 import { listDishes } from '@/services/dishes';
@@ -14,9 +20,14 @@ import {
   type MenuWithTotals,
 } from '@/services/menus';
 import { rateDishById } from '@/services/ratings';
-import { getShoppingList } from '@/services/shopping';
+import {
+  getShoppingList,
+  setShoppingCheck,
+  type MenuShoppingList,
+} from '@/services/shopping';
 import { bindChatByCode, findUserByChatId } from '@/services/users';
 import * as messages from './messages';
+import { sendDishMessage } from './photos';
 
 /**
  * Telegram bot (SPEC §9) — a thin wrapper over `services/`, like the MCP layer.
@@ -35,9 +46,24 @@ const CALLBACK = {
     `sr:${menuId}:${date}:${mealType}`,
   ratePick: (dishId: number) => `rp:${dishId}`,
   rateScore: (dishId: number, score: number) => `rs:${dishId}:${score}`,
+  /**
+   * `isChecked` is the state the press should PRODUCE, not a flip.
+   *
+   * Two people shop from the same list, so the stored value can change between the
+   * moment a keyboard is drawn and the moment a button on it is pressed. Flipping
+   * whatever is stored then does the opposite of what the button says: a person
+   * pressing "☐ Молоко" to mark it bought would un-tick what the other one just
+   * ticked. Sending the intent instead makes the press idempotent.
+   */
+  shoppingCheck: (menuId: number, ingredientId: number, page: number, isChecked: boolean) =>
+    `sc:${menuId}:${ingredientId}:${page}:${isChecked ? 1 : 0}`,
+  shoppingPage: (menuId: number, page: number) => `sp:${menuId}:${page}`,
 } as const;
 
 const MAX_RATE_CHOICES = 8;
+
+/** Tickable positions per checklist page — more and the keyboard outgrows a phone. */
+const SHOPPING_PAGE_SIZE = 8;
 
 export function approvalKeyboard(menuId: number): InlineKeyboard {
   return new InlineKeyboard()
@@ -45,6 +71,19 @@ export function approvalKeyboard(menuId: number): InlineKeyboard {
     .text('🔄 Інший варіант', CALLBACK.regenerate(menuId))
     .row()
     .text('✏️ Замінити страву', CALLBACK.slotList(menuId));
+}
+
+/**
+ * A tappable recipe link, when there is one Telegram will accept.
+ *
+ * Telegram refuses a url button that is not http(s), and `domain/images.ts` already
+ * establishes that plain http is not worth storing — so https only, and the reminder
+ * text carries the link as well for everything else.
+ */
+export function recipeKeyboard(dish: Dish | null): InlineKeyboard | undefined {
+  const url = dish?.recipeUrl ?? null;
+  if (url === null || !url.startsWith('https://')) return undefined;
+  return new InlineKeyboard().url(messages.recipeButton, url);
 }
 
 function slotKeyboard(menu: MenuWithTotals): InlineKeyboard {
@@ -56,7 +95,7 @@ function slotKeyboard(menu: MenuWithTotals): InlineKeyboard {
 
     keyboard
       .text(
-        `${slot.date.slice(8, 10)} ${slot.mealType.slice(0, 3)} · ${slot.dish.name.slice(0, 18)}`,
+        messages.slotButtonLabel(slot),
         CALLBACK.slotReplace(menu.id, slot.date, slot.mealType),
       )
       .row();
@@ -69,10 +108,41 @@ function sourceDates(menu: MenuWithTotals): ReadonlyMap<number, IsoDate> {
   return new Map(menu.slots.map((slot) => [slot.id, slot.date]));
 }
 
-/** Shopping-list URL, built from the configured public base. */
-export function shoppingUrl(menuId: number): string {
-  return new URL(`/menu/${menuId}/shopping`, getEnv().APP_BASE_URL).toString();
+/**
+ * Hosts that exist only on the machine or the LAN the app runs on.
+ *
+ * Includes the RFC1918 ranges and link-local, because `APP_BASE_URL` on a home
+ * deployment is routinely `http://192.168.x.x:3000`.
+ */
+const PRIVATE_HOST =
+  /^(localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?$)/i;
+
+function isReachableFromAPhone(hostname: string): boolean {
+  if (PRIVATE_HOST.test(hostname)) return false;
+  // `nas.local` is mDNS, and a bare `menu-planner` only resolves on one network.
+  if (hostname.endsWith('.local')) return false;
+  return hostname.includes('.');
 }
+
+/**
+ * The web list's address — or `null` when it would lead nowhere.
+ *
+ * `APP_BASE_URL` defaults to `http://localhost:3000`, and a message telling somebody
+ * to tap "Відкрити" on a link their phone cannot resolve is worse than no link: it
+ * reads as the app being broken. When the base is not addressable the bot sends the
+ * list itself and says nothing about a website.
+ */
+export function shoppingUrl(menuId: number): string | null {
+  try {
+    const url = new URL(`/menu/${menuId}/shopping`, getEnv().APP_BASE_URL);
+    return isReachableFromAPhone(url.hostname) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The chat id travels with the user so a handler can send outside `ctx.reply`. */
+type BoundUser = { readonly id: number; readonly chatId: number };
 
 /**
  * Resolves the sender to a user, or replies with the binding instructions.
@@ -80,7 +150,7 @@ export function shoppingUrl(menuId: number): string {
  * A chat that is not bound has no identity, so it cannot be attributed a rating or an
  * approval — answering with instructions is the only correct response.
  */
-async function requireBoundUser(ctx: Context): Promise<{ id: number; name: string } | null> {
+async function requireBoundUser(ctx: Context): Promise<BoundUser | null> {
   const chatId = ctx.chat?.id;
   if (chatId === undefined) return null;
 
@@ -89,11 +159,105 @@ async function requireBoundUser(ctx: Context): Promise<{ id: number; name: strin
     await ctx.reply(messages.notBound, { parse_mode: 'HTML' });
     return null;
   }
-  return { id: user.id, name: user.name };
+  return { id: user.id, chatId };
 }
 
 function todaySlots(menu: MenuWithTotals, date: IsoDate): readonly MenuSlotWithDish[] {
   return menu.slots.filter((slot) => slot.date === date);
+}
+
+/**
+ * Sends a view that may not fit in one message, keeping the buttons at the bottom.
+ *
+ * The keyboard goes on the LAST message on purpose: an inline keyboard attached to
+ * the first of three messages ends up scrolled off screen above the content it acts
+ * on.
+ */
+async function replyAll(
+  ctx: Context,
+  chunks: readonly string[],
+  keyboard?: InlineKeyboard,
+): Promise<void> {
+  for (const [index, chunk] of chunks.entries()) {
+    const isLast = index === chunks.length - 1;
+    await ctx.reply(chunk, {
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+      ...(isLast && keyboard !== undefined ? { reply_markup: keyboard } : {}),
+    });
+  }
+}
+
+type ChecklistView = { readonly text: string; readonly keyboard: InlineKeyboard };
+
+/**
+ * One page of the shopping checklist, text and buttons together.
+ *
+ * Pure and synchronous over an already-loaded list, so the command path renders from
+ * the read it has already done and only the callbacks pay for a reload.
+ */
+function renderChecklist(
+  page: number,
+  data: MenuShoppingList,
+): ChecklistView | null {
+  const entries = messages.shoppingEntries(data.list);
+  if (entries.length === 0) return null;
+
+  const pageCount = Math.ceil(entries.length / SHOPPING_PAGE_SIZE);
+  // A stale button from an older, longer list must not scroll off the end.
+  const pageIndex = Math.min(Math.max(page, 0), pageCount - 1);
+  const start = pageIndex * SHOPPING_PAGE_SIZE;
+  const pageEntries = entries.slice(start, start + SHOPPING_PAGE_SIZE);
+
+  const keyboard = new InlineKeyboard();
+  for (const entry of pageEntries) {
+    const isChecked = data.checkedIngredientIds.has(entry.ingredientId);
+    keyboard
+      .text(
+        messages.shoppingButtonLabel(entry, isChecked),
+        CALLBACK.shoppingCheck(data.menu.id, entry.ingredientId, pageIndex, !isChecked),
+      )
+      .row();
+  }
+
+  if (pageIndex > 0) {
+    keyboard.text(messages.shoppingPrevPage, CALLBACK.shoppingPage(data.menu.id, pageIndex - 1));
+  }
+  if (pageIndex < pageCount - 1) {
+    keyboard.text(messages.shoppingNextPage, CALLBACK.shoppingPage(data.menu.id, pageIndex + 1));
+  }
+
+  return {
+    text: messages.shoppingChecklist({
+      entries: pageEntries,
+      checkedIngredientIds: data.checkedIngredientIds,
+      pageIndex,
+      pageCount,
+    }),
+    keyboard,
+  };
+}
+
+/** Redraws the checklist in place, so ticking does not fill the chat with copies. */
+async function editChecklist(ctx: Context, menuId: number, page: number): Promise<void> {
+  const view = renderChecklist(page, await getShoppingList(menuId));
+  if (view === null) return;
+
+  try {
+    await ctx.editMessageText(view.text, {
+      parse_mode: 'HTML',
+      reply_markup: view.keyboard,
+    });
+  } catch (error) {
+    /*
+     * Telegram answers 400 "message is not modified" when a redraw is byte-identical,
+     * which is now a NORMAL outcome: pressing a button whose state the other person
+     * had already applied is a no-op by design. Anything else is a real failure and
+     * must still surface.
+     */
+    const description = error instanceof Error ? error.message : String(error);
+    if (!description.includes('message is not modified')) throw error;
+  }
 }
 
 export function createBot(): Bot {
@@ -149,9 +313,7 @@ export function createBot(): Bot {
       return;
     }
 
-    await ctx.reply(messages.weekMenu(menu.weekStart, menu.slots, menu.kcalByDate), {
-      parse_mode: 'HTML',
-    });
+    await replyAll(ctx, messages.weekMenu(menu.weekStart, menu.slots, menu.kcalByDate));
   });
 
   bot.command('shopping', async (ctx) => {
@@ -163,11 +325,24 @@ export function createBot(): Bot {
       return;
     }
 
-    const { list } = await getShoppingList(menu.id);
-    await ctx.reply(messages.shoppingLink(shoppingUrl(menu.id), list.lineCount), {
-      parse_mode: 'HTML',
-      link_preview_options: { is_disabled: true },
-    });
+    const data = await getShoppingList(menu.id);
+
+    await replyAll(
+      ctx,
+      messages.shoppingListMessages({
+        weekStart: menu.weekStart,
+        list: data.list,
+        checkedIngredientIds: data.checkedIngredientIds,
+        url: shoppingUrl(menu.id),
+      }),
+    );
+
+    // The checklist is its own message: it is edited in place as things are ticked
+    // off, and rewriting the whole list on every tap would be unreadable.
+    const view = renderChecklist(0, data);
+    if (view !== null) {
+      await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
+    }
   });
 
   bot.command('rate', async (ctx) => {
@@ -227,6 +402,39 @@ export function createBot(): Bot {
           return;
         }
 
+        case 'sc': {
+          const menuId = Number(rest[0]);
+          const ingredientId = Number(rest[1]);
+          const page = Number(rest[2] ?? 0);
+          if (!Number.isInteger(menuId) || !Number.isInteger(ingredientId)) return;
+
+          /*
+           * Set, do not flip.
+           *
+           * The button carries the state it should produce. Reading the stored value
+           * and inverting it looked more careful and was the opposite: while both
+           * people are in the shop, the other one may have ticked this very item
+           * between the keyboard being drawn and this press — and flipping would then
+           * un-tick something that had just been bought, which is how an item gets
+           * bought twice or not at all.
+           */
+          await setShoppingCheck(menuId, ingredientId, rest[3] === '1');
+
+          await ctx.answerCallbackQuery();
+          await editChecklist(ctx, menuId, Number.isInteger(page) ? page : 0);
+          return;
+        }
+
+        case 'sp': {
+          const menuId = Number(rest[0]);
+          const page = Number(rest[1]);
+          if (!Number.isInteger(menuId) || !Number.isInteger(page)) return;
+
+          await ctx.answerCallbackQuery();
+          await editChecklist(ctx, menuId, page);
+          return;
+        }
+
         case 'rg': {
           // "Another option" regenerates the week from the same parameters.
           const { generateAndSaveMenu } = await import('@/services/menus');
@@ -240,13 +448,14 @@ export function createBot(): Bot {
           );
 
           await ctx.answerCallbackQuery(messages.menuRegenerated);
-          await ctx.reply(
+          await replyAll(
+            ctx,
             messages.weeklyPlanProposal(
               regenerated.weekStart,
               regenerated.slots,
               regenerated.kcalByDate,
             ),
-            { parse_mode: 'HTML', reply_markup: approvalKeyboard(regenerated.id) },
+            approvalKeyboard(regenerated.id),
           );
           return;
         }
@@ -296,7 +505,11 @@ export function createBot(): Bot {
           }
 
           await ctx.answerCallbackQuery();
-          await ctx.reply(messages.rateAsk(detail.dish.name), { reply_markup: keyboard });
+          // With the photo above the scores, "яка це була страва" answers itself.
+          await sendDishMessage(ctx.api, user.chatId, messages.rateAsk(detail.dish.name), {
+            imageUrl: detail.dish.imageUrl,
+            replyMarkup: keyboard,
+          });
           return;
         }
 

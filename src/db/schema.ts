@@ -15,6 +15,7 @@ import {
   CATEGORIES,
   MEAL_TYPES,
   MENU_STATUSES,
+  MENU_TEMPLATE_KINDS,
   UNITS,
   type GenerateParams,
   type MealType,
@@ -238,6 +239,58 @@ export const menuApprovals = sqliteTable(
   (table) => [primaryKey({ columns: [table.menuId, table.userId] })],
 );
 
+// --- Saved menus -----------------------------------------------------------
+
+/**
+ * A week kept for reuse.
+ *
+ * Separate tables rather than a JSON blob on `menus`, for one reason: `dish_id` is
+ * a real foreign key. A dish deleted from the catalogue nulls the slot that
+ * referenced it, so applying an old template produces a week with one empty meal
+ * instead of a week that silently points at a row that no longer exists.
+ */
+export const menuTemplates = sqliteTable(
+  'menu_templates',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: MENU_TEMPLATE_KINDS }).notNull().default('saved'),
+    /** Monday of the week this snapshot came from, 'YYYY-MM-DD'. */
+    sourceWeekStart: text('source_week_start').notNull(),
+    /** JSON snapshot of the generation parameters the source week was built with. */
+    params: text('params', { mode: 'json' }).$type<GenerateParams>().notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_menu_templates_kind').on(table.kind)],
+);
+
+export const menuTemplateSlots = sqliteTable(
+  'menu_template_slots',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    templateId: integer('template_id')
+      .notNull()
+      .references(() => menuTemplates.id, { onDelete: 'cascade' }),
+    /** 0 = Monday … 6 = Sunday. A template is a shape, not a set of dates. */
+    dayOffset: integer('day_offset').notNull(),
+    mealType: text('meal_type', { enum: MEAL_TYPES }).notNull(),
+    // Unlike menu_slots this one nulls itself: a template must survive the deletion
+    // of a dish it mentions, because it is history as much as it is a plan.
+    dishId: integer('dish_id').references(() => dishes.id, { onDelete: 'set null' }),
+    servings: real('servings').notNull().default(2),
+    /** '<dayOffset>|<mealType>' of the slot whose leftovers cover this one. */
+    coveredByKey: text('covered_by_key'),
+  },
+  (table) => [
+    uniqueIndex('idx_menu_template_slots_unique').on(
+      table.templateId,
+      table.dayOffset,
+      table.mealType,
+    ),
+    index('idx_menu_template_slots_template').on(table.templateId),
+  ],
+);
+
 export const shoppingChecks = sqliteTable(
   'shopping_checks',
   {
@@ -316,6 +369,18 @@ export const menuApprovalsRelations = relations(menuApprovals, ({ one }) => ({
   user: one(users, { fields: [menuApprovals.userId], references: [users.id] }),
 }));
 
+export const menuTemplatesRelations = relations(menuTemplates, ({ many }) => ({
+  slots: many(menuTemplateSlots),
+}));
+
+export const menuTemplateSlotsRelations = relations(menuTemplateSlots, ({ one }) => ({
+  template: one(menuTemplates, {
+    fields: [menuTemplateSlots.templateId],
+    references: [menuTemplates.id],
+  }),
+  dish: one(dishes, { fields: [menuTemplateSlots.dishId], references: [dishes.id] }),
+}));
+
 export const shoppingChecksRelations = relations(shoppingChecks, ({ one }) => ({
   menu: one(menus, { fields: [shoppingChecks.menuId], references: [menus.id] }),
   ingredient: one(ingredients, {
@@ -337,4 +402,6 @@ export type UserRow = typeof users.$inferSelect;
 export type RatingRow = typeof ratings.$inferSelect;
 export type MenuRow = typeof menus.$inferSelect;
 export type MenuSlotRow = typeof menuSlots.$inferSelect;
+export type MenuTemplateRow = typeof menuTemplates.$inferSelect;
+export type MenuTemplateSlotRow = typeof menuTemplateSlots.$inferSelect;
 export type ShoppingCheckRow = typeof shoppingChecks.$inferSelect;

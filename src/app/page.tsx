@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { SaveMenuButton } from '@/components/save-menu-form';
 import { TodayPanel } from '@/components/today-panel';
 import { Button } from '@/components/ui/button';
 import { WeekGrid } from '@/components/week-grid';
@@ -8,6 +9,12 @@ import { startOfWeek } from '@/domain/dates';
 import { computeDishKcal } from '@/domain/kcal';
 import { personBandOf } from '@/domain/kcal-targets';
 import { today } from '@/lib/clock';
+import {
+  formatWeekRange,
+  formatWeekTitle,
+  pluralizeDishes,
+  pluralizeIngredients,
+} from '@/lib/labels';
 import { getCurrentMenu } from '@/services/menus';
 import { listDishes } from '@/services/dishes';
 import { listUsers } from '@/services/users';
@@ -72,9 +79,9 @@ export default async function HomePage({
     <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 pb-24 sm:px-6 sm:pb-8 lg:px-10">
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="flex flex-col">
-          <p className="text-sm text-muted-foreground">
-            Тиждень з {Number(weekStart.slice(8, 10))}-го
-          </p>
+          {/* The span, not "з 3-го": a day number alone made the reader work out the
+              month, and told them nothing about where the week ends. */}
+          <p className="text-sm text-muted-foreground">{formatWeekRange(weekStart)}</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Меню на тиждень</h1>
         </div>
 
@@ -83,10 +90,13 @@ export default async function HomePage({
             <Link href="/menu/new">Скласти меню</Link>
           </Button>
         ) : (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button asChild size="sm">
               <Link href={`/menu/${menu.id}/shopping`}>Список покупок</Link>
             </Button>
+            {/* Saving belongs next to "Перескласти": regenerating is what destroys a
+                week you liked, so the way to keep it has to be in the same reach. */}
+            <SaveMenuButton menuId={menu.id} defaultName={formatWeekTitle(menu.weekStart)} />
             <Button asChild size="sm" variant="ghost">
               <Link href="/menu/new">Перескласти</Link>
             </Button>
@@ -115,7 +125,7 @@ export default async function HomePage({
           ) : (
             <>
               <p className="mt-1 text-sm text-muted-foreground">
-                {dishes.length} страв у каталозі. Складання займе кілька секунд.
+                {pluralizeDishes(dishes.length)} у каталозі. Складання займе кілька секунд.
               </p>
               <Button asChild className="mt-4">
                 <Link href="/menu/new">Скласти меню на тиждень</Link>
@@ -172,7 +182,7 @@ export default async function HomePage({
                 </span>
               )}
               {weekIngredientIds.size > 0 && (
-                <span>{weekIngredientIds.size} інгредієнтів на тиждень</span>
+                <span>{pluralizeIngredients(weekIngredientIds.size)} на тиждень</span>
               )}
             </p>
           )}

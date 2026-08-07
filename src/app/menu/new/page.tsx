@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
+import { BackLink } from '@/components/back-link';
 import { MenuGenerator } from '@/components/menu-generator';
 import { startOfWeek } from '@/domain/dates';
 import { personBandOf } from '@/domain/kcal-targets';
 import { today } from '@/lib/clock';
+import { pluralizeDishes } from '@/lib/labels';
 import { listDishes } from '@/services/dishes';
 import { getMenuByWeek } from '@/services/menus';
 import { listUsers } from '@/services/users';
@@ -31,14 +32,14 @@ export default async function NewMenuPage() {
   return (
     <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 pb-24 sm:px-6 sm:pb-8 lg:px-10">
       <header className="flex flex-col gap-1">
-        <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
-          ← Тиждень
-        </Link>
+        <BackLink href="/" className="mb-2">
+          Тиждень
+        </BackLink>
         <h1 className="font-display text-2xl font-bold tracking-tight">Скласти меню</h1>
         <p className="text-sm text-muted-foreground">
           {dishes.length === 0
             ? 'Каталог порожній — генератору нічого вибирати.'
-            : `${dishes.length} страв у каталозі.`}
+            : `${pluralizeDishes(dishes.length)} у каталозі.`}
         </p>
       </header>
 

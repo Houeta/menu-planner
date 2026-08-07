@@ -1,3 +1,4 @@
+import { WEEK_LENGTH, addDays, type IsoDate } from '@/domain/dates';
 import type { BaseUnit, Category, MealType, Unit } from '@/domain/types';
 
 /**
@@ -77,14 +78,107 @@ export function formatAmountWithUnit(amount: number, unit: Unit | BaseUnit): str
   return `${formatAmount(amount)} ${label}`;
 }
 
-/** Ukrainian plural: 1 страва, 2 страви, 5 страв. */
+/**
+ * Ukrainian plural agreement: 1 страва, 2 страви, 5 страв.
+ *
+ * Shared rather than re-derived per noun — "41 позицій" shipped precisely because
+ * the rule was inlined once and the second caller only ever appended `-ів`.
+ */
+export function plural(count: number, one: string, few: string, many: string): string {
+  const lastTwo = Math.abs(count) % 100;
+  const last = Math.abs(count) % 10;
+  if (lastTwo >= 11 && lastTwo <= 14) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
 export function pluralizeDishes(count: number): string {
-  const lastTwo = count % 100;
-  const last = count % 10;
-  if (lastTwo >= 11 && lastTwo <= 14) return `${count} страв`;
-  if (last === 1) return `${count} страва`;
-  if (last >= 2 && last <= 4) return `${count} страви`;
-  return `${count} страв`;
+  return `${count} ${plural(count, 'страва', 'страви', 'страв')}`;
+}
+
+/** Shopping-list lines: 1 позиція, 2 позиції, 41 позиція, 5 позицій. */
+export function pluralizePositions(count: number): string {
+  return `${count} ${plural(count, 'позиція', 'позиції', 'позицій')}`;
+}
+
+export function pluralizeIngredients(count: number): string {
+  return `${count} ${plural(count, 'інгредієнт', 'інгредієнти', 'інгредієнтів')}`;
+}
+
+export function pluralizeServings(count: number): string {
+  return `${count} ${plural(count, 'порція', 'порції', 'порцій')}`;
+}
+
+// --- Dates -----------------------------------------------------------------
+
+/**
+ * Dates are formatted through `Intl` with an explicit UTC zone.
+ *
+ * `IsoDate` is a calendar date with no time and no zone; `new Date('2026-08-03')`
+ * is parsed as UTC midnight, so formatting it in the host's zone would render the
+ * 2nd anywhere west of Greenwich.
+ */
+function utcInstant(date: IsoDate): Date {
+  return new Date(`${date}T00:00:00Z`);
+}
+
+function formatWith(date: IsoDate, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', ...options }).format(
+    utcInstant(date),
+  );
+}
+
+/** "3 серпня" — `uk-UA` puts the month in the genitive after a day number. */
+export function formatDayMonth(date: IsoDate): string {
+  return formatWith(date, { day: 'numeric', month: 'long' });
+}
+
+/** "3 серпня 2026" — only where the year is genuinely in question. */
+export function formatDayMonthYear(date: IsoDate): string {
+  return formatWith(date, { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/** "понеділок, 3 серпня". */
+export function formatLongDate(date: IsoDate): string {
+  return formatWith(date, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+/** "пн, 3 серп." — compact but still unambiguous, for dense grids. */
+export function formatShortDate(date: IsoDate): string {
+  return formatWith(date, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function yearOf(date: IsoDate): string {
+  return date.slice(0, 4);
+}
+
+function monthOf(date: IsoDate): string {
+  return date.slice(5, 7);
+}
+
+/**
+ * The seven days of a week as one readable span: "3–9 серпня".
+ *
+ * Replaces "Тиждень з 3-го", which asked the reader to work out which month — and
+ * in the last week of December, which year. The month is repeated only when the
+ * week actually crosses one, and the year only when it crosses that.
+ */
+export function formatWeekRange(weekStart: IsoDate): string {
+  const weekEnd = addDays(weekStart, WEEK_LENGTH - 1);
+
+  if (yearOf(weekStart) !== yearOf(weekEnd)) {
+    return `${formatDayMonthYear(weekStart)} – ${formatDayMonthYear(weekEnd)}`;
+  }
+  if (monthOf(weekStart) !== monthOf(weekEnd)) {
+    return `${formatDayMonth(weekStart)} – ${formatDayMonth(weekEnd)}`;
+  }
+  return `${Number(weekStart.slice(8, 10))}–${formatDayMonth(weekEnd)}`;
+}
+
+/** "Тиждень 3–9 серпня". */
+export function formatWeekTitle(weekStart: IsoDate): string {
+  return `Тиждень ${formatWeekRange(weekStart)}`;
 }
 
 export function formatCookTime(minutes: number): string {

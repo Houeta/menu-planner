@@ -23,6 +23,9 @@ import { getEnv } from '@/lib/env';
 import { generateParamsSchema } from '@/schemas/menu';
 import { listDishesForGenerator } from './dishes';
 import { InvalidInputError, dishNotFound } from './errors';
+// Mutual import with ./menu-templates: a template is built out of a menu, and an
+// approved menu becomes one. Both calls happen at request time, never at import.
+import { recordApprovedWeek } from './menu-templates';
 import { listRatings } from './ratings';
 
 /**
@@ -475,10 +478,21 @@ export async function approveMenu(menuId: number, userId: number): Promise<Appro
 
   if (isApproved) {
     // Guarded so this only ever moves draft -> approved; an archived menu is left be.
-    await db
+    const promotion = await db
       .update(menus)
       .set({ status: 'approved' })
       .where(and(eq(menus.id, menuId), eq(menus.status, 'draft')));
+
+    // A week both people agreed on is worth keeping, so `/menus` can offer it back
+    // months later. Keyed on the promotion having actually happened rather than on
+    // `isApproved`, so a second press of a still-open inline keyboard files nothing.
+    // Failing to keep the copy must never fail the approval: the confirmation is what
+    // the person asked for, the bookkeeping is ours.
+    if (promotion.rowsAffected > 0) {
+      await recordApprovedWeek(menuId).catch((error: unknown) => {
+        console.error('Failed to record approved week in history:', error);
+      });
+    }
   }
 
   return { menu: await requireMenu(menuId), approvedBy, required, isApproved };
